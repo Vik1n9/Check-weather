@@ -1,24 +1,24 @@
 {
   "weather": {
     "station": "農工中心",
-    "observedAt": "12/10 (四) 01:30",
+    "observedAt": "12/11 (五) 08:00",
     "current": {
-      "temperatureC": "20",
-      "apparentTemperatureC": "21",
-      "humidityPercent": "86",
-      "hourlyRainMm": "0.0",
-      "sunrise": "06:29",
+      "temperatureC": "17",
+      "apparentTemperatureC": "17",
+      "humidityPercent": "93",
+      "hourlyRainMm": "1.0",
+      "sunrise": "06:30",
       "sunset": "17:07"
     },
     "today": {
-      "highC": 20,
-      "lowC": 19,
-      "rainProbabilityPercent": 90
+      "highC": 21,
+      "lowC": 17,
+      "rainProbabilityPercent": 30
     },
     "source": "https://www.cwa.gov.tw/Data/js/3hr/ChartData_3hr_R_AgriM.js"
   },
   "radar": {
-    "observedAt": "2026/12/10 15:10",
+    "observedAt": "2026/12/11 09:00",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
@@ -30,6 +30,6 @@
     "liveUrl": "https://winfo.tycg.gov.tw/tysafep/Default.aspx",
     "note": "來源頁暫無「新街橋」水位資料。"
   },
-  "generatedAt": "2026-12-10T07:26:58.193Z",
-  "generatedAtTaipei": "2026/12/10 15:26"
+  "generatedAt": "2026-12-11T01:17:55.854Z",
+  "generatedAtTaipei": "2026/12/11 09:17"
 }
