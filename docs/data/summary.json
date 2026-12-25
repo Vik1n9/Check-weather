@@ -1,54 +1,35 @@
 {
   "weather": {
     "station": "農工中心",
-    "observedAt": "12/26 (六) 06:00",
+    "observedAt": "12/26 (六) 03:00",
     "current": {
       "temperatureC": "10",
       "apparentTemperatureC": "8",
-      "humidityPercent": "89",
-      "hourlyRainMm": "0.0",
+      "humidityPercent": "88",
+      "hourlyRainMm": "1.0",
       "sunrise": "06:38",
       "sunset": "17:13"
     },
     "today": {
-      "highC": 11,
+      "highC": 12,
       "lowC": 9,
       "rainProbabilityPercent": 80
     },
     "source": "https://www.cwa.gov.tw/Data/js/3hr/ChartData_3hr_R_AgriM.js"
   },
   "radar": {
-    "observedAt": "2026/12/26 07:00",
+    "observedAt": "2026/12/26 03:20",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
     "source": "https://www.cwa.gov.tw/Data/js/obs_img/Observe_radar.js"
   },
   "water": {
-    "found": true,
+    "found": false,
     "station": "新街橋",
-    "stream": "新街溪",
-    "level": "0.76m",
-    "bankHeight": "3.88m",
-    "observedAt": "2026-12-26 07:10:00",
-    "lat": "24.9628",
-    "lon": "121.23013",
-    "imageUrl": "https://video3.wrbtycg.tw/node/image/6a183cd6-4b89-42e2-8bbf-6272fdbb8acb?live=1",
-    "chart": {
-      "station": "新街橋",
-      "absoluteHeightM": 124.65,
-      "currentLevelM": 0.76,
-      "leftBankM": 4.25,
-      "rightBankM": 3.88,
-      "redAlertM": 2.88,
-      "yellowAlertM": 2.38,
-      "observedAt": "2026-12-26 07:10:00",
-      "found": true,
-      "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
-    },
     "liveUrl": "https://winfo.tycg.gov.tw/tysafep/Default.aspx",
-    "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
+    "note": "來源頁暫無「新街橋」水位資料。"
   },
-  "generatedAt": "2026-12-25T23:16:23.612Z",
-  "generatedAtTaipei": "2026/12/26 07:16"
+  "generatedAt": "2026-12-25T19:38:59.003Z",
+  "generatedAtTaipei": "2026/12/26 03:38"
 }
