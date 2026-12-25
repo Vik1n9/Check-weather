@@ -183,9 +183,11 @@ function renderWaterChart(chart, updatedAt) {
   fields.waterChart.innerHTML = waterChartSvg(chart);
   fields.waterChartTime.textContent = chart.timeRange
     ? `資料時間 ${chart.timeRange}`
-    : updatedAt
-      ? `更新 ${updatedAt}`
-      : "";
+    : chart.observedAt
+      ? `觀測時間 ${chart.observedAt}`
+      : updatedAt
+        ? `更新 ${updatedAt}`
+        : "";
 }
 
 function renderRadar(radar, bust) {

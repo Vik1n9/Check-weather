@@ -19,6 +19,7 @@ import {
   getRiverStation,
   getWaterStationPOI,
   getWaterStationChart,
+  getWaterStationOpenData,
   getTodayRainProbability,
   computeTodayHighLow,
   RIVER_URL,
@@ -94,47 +95,53 @@ async function prefetchRadar() {
 // map POI feed (bank height, observed time, and the live station image the map
 // popup shows). The image is a plain <img>, so — unlike the X-Frame-Options
 // guarded map page — it can be embedded / opened directly.
+// Both live on winfo.tycg.gov.tw; 桃園開放資料 is a separate host carrying the
+// same station and fills in whatever winfo did not deliver.
 async function prefetchWater() {
-  const [riverR, poiR, chartR] = await Promise.allSettled([
+  const [riverR, poiR, chartR, openR] = await Promise.allSettled([
     getRiverStation(TARGET_STATION),
     getWaterStationPOI(TARGET_STATION),
     getWaterStationChart(),
+    getWaterStationOpenData(),
   ]);
   const river = riverR.status === "fulfilled" ? riverR.value : { found: false };
   const poi = poiR.status === "fulfilled" ? poiR.value : { found: false };
+  const open = openR.status === "fulfilled" ? openR.value : { found: false };
+  if (riverR.status === "rejected") console.warn(`[water] map page: ${riverR.reason?.message}`);
   if (poiR.status === "rejected") console.warn(`[water] POI feed: ${poiR.reason?.message}`);
   if (chartR.status === "rejected") console.warn(`[water] cross-section: ${chartR.reason?.message}`);
+  if (openR.status === "rejected") console.warn(`[water] open data: ${openR.reason?.message}`);
   // The cross-section detail (水位圖) — banks, 黃/紅警戒, 海拔高, current level.
   // Optional: if it's momentarily down the rest of the water card still renders.
-  const chart = chartR.status === "fulfilled" && chartR.value.found ? chartR.value : null;
+  const chart = chartR.status === "fulfilled" && chartR.value.found ? chartR.value : open.chart ?? null;
 
-  if (!river.found && !poi.found && !chart) {
+  if (!river.found && !poi.found && !open.found && !chart) {
     return {
       found: false,
       station: TARGET_STATION,
-      source: river.source || poi.source,
+      source: river.source || poi.source || open.source,
       liveUrl: RIVER_URL,
       note: `來源頁暫無「${TARGET_STATION}」水位資料。`,
     };
   }
   return {
     found: true,
-    station: poi.station || river.station || chart?.station || TARGET_STATION,
-    stream: river.stream || "",
-    level: poi.level || river.waterLevel || (chart ? `${chart.currentLevelM}m` : ""),
-    bankHeight: poi.bankHeight || (chart?.rightBankM != null ? `${chart.rightBankM}m` : ""),
-    observedAt: poi.observedAt || "",
-    lat: poi.lat || river.lat || "",
-    lon: poi.lon || river.lon || "",
+    station: poi.station || river.station || open.station || chart?.station || TARGET_STATION,
+    stream: river.stream || open.stream || "",
+    level: poi.level || river.waterLevel || open.level || (chart ? `${chart.currentLevelM}m` : ""),
+    bankHeight: poi.bankHeight || open.bankHeight || (chart?.rightBankM != null ? `${chart.rightBankM}m` : ""),
+    observedAt: poi.observedAt || open.observedAt || "",
+    lat: poi.lat || river.lat || open.lat || "",
+    lon: poi.lon || river.lon || open.lon || "",
     // Live station image — embedded / opened directly (a plain <img>, so the
     // map page's X-Frame-Options does not apply). null when the feed had none.
-    imageUrl: poi.imageUrl || null,
+    imageUrl: poi.imageUrl || open.imageUrl || null,
     // Official cross-section (水位圖) detail used to draw the 剖面圖 above the
     // live image; null when the detail page was unavailable.
     chart,
     // Official map (fallback link, e.g. when the live image is offline).
     liveUrl: RIVER_URL,
-    source: poi.source || river.source,
+    source: [poi, river, open, chart].find((s) => s?.found)?.source,
   };
 }
 

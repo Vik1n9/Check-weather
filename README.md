@@ -21,6 +21,10 @@
   `20160519140201`，取自 `water.aspx` 本局列管水位站清單的「詳細資訊」連結）。該頁把海拔高、
   左右岸高度、黃／紅警戒水位、封橋警戒線、目前水位與三小時水位／雨量歷線都以行內 JS 變數內嵌，
   預抓時直接解析。頁面以行內 SVG 重繪此剖面圖，顯示在即時水位影像上方。
+- **備援來源 — 桃園市政府開放資料**：`winfo.tycg.gov.tw` 自 2026-10-28 起無法從 GitHub Actions 連線，
+  因此同時讀取[「桃園市政府自建水位站」](https://data.gov.tw/dataset/178962)（同一測站編號，含水位、
+  黃／紅警戒值、觀測時間與影像網址），補上水情網未回傳的欄位。該資料集沒有兩岸高度與海拔高，
+  剖面圖改用 `TARGET_STATION_SURVEY` 的固定值（海拔高 = 123.893 m + 水位）；測站若重新測量需手動更新。
 - **中央氣象署雷達回波**：無地形、臺灣鄰近區域的最新靜止圖
 
 ## 架構
@@ -33,6 +37,7 @@ GitHub Actions（每 2 小時／可手動）
        ├─ 雷達 .js + 下載圖                          → docs/data/radar.png
        └─ 桃園 POI/Default.aspx → 新街橋水位+即時影像          → docs/data/summary.json
        └─ 桃園 D3_reservior_mountain.aspx → 新街橋剖面圖資料   → docs/data/summary.json
+       └─ 桃園開放資料 XML → 上述水位來源失效時的備援        → docs/data/summary.json
   └─ commit docs/data/* 回 repo
 GitHub Pages（main /docs）→ 顯示靜態頁面（讀 ./data/summary.json）
   └─ 水位圖以行內 SVG 重繪剖面圖（海拔高／左右岸／黃紅警戒／目前水位）

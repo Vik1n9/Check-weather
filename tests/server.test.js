@@ -6,6 +6,8 @@ import {
   parseRiverStations,
   parseWStationDetail,
   parseWaterChart,
+  parseOpenDataStation,
+  buildOpenDataChart,
   parseRainProbability,
 } from "../scripts/sources.mjs";
 
@@ -122,6 +124,36 @@ test("parseWaterChart reads banks, alert levels and series from the D3 detail pa
     absHeightSeries: [124.643, 124.653, 124.653],
     rainSeries: [0, 0, 0],
   });
+});
+
+const OPEN_DATA_XML = `<?xml version="1.0" encoding="UTF-8"?><ROOT>
+  <DATA><DATATIME>2026-12-24 06:00:00</DATATIME><STATION>黃厝橋水位</STATION><STATION_ID>DR0-403</STATION_ID><WATERHEIGHT_M></WATERHEIGHT_M><PHOTO_PATH></PHOTO_PATH><RedAlertLevel>3.5</RedAlertLevel><YellowAlertLevel>3.5</YellowAlertLevel></DATA>
+  <DATA><DATATIME>2026-12-26 07:00:00</DATATIME><LON>121.23013</LON><LAT>24.9628</LAT><STATION>新街橋</STATION><STATION_ID>20160519140201</STATION_ID><TOWN>中壢區</TOWN><WATERHEIGHT_M>0.76</WATERHEIGHT_M><PHOTO_PATH>&lt;img width=320 border=0 src=https://video3.wrbtycg.tw/node/image/abc&gt;</PHOTO_PATH><RedAlertLevel>2.88</RedAlertLevel><YellowAlertLevel>2.38</YellowAlertLevel></DATA>
+</ROOT>`;
+
+test("parseOpenDataStation picks the station by id and unwraps the photo URL", () => {
+  assert.deepEqual(parseOpenDataStation(OPEN_DATA_XML), {
+    station: "新街橋",
+    observedAt: "2026-12-26 07:00:00",
+    levelM: 0.76,
+    yellowAlertM: 2.38,
+    redAlertM: 2.88,
+    imageUrl: "https://video3.wrbtycg.tw/node/image/abc",
+    lat: "24.9628",
+    lon: "121.23013",
+  });
+  assert.equal(parseOpenDataStation(OPEN_DATA_XML, "nope"), null);
+});
+
+test("buildOpenDataChart matches the winfo cross-section and rejects blank levels", () => {
+  const chart = buildOpenDataChart(parseOpenDataStation(OPEN_DATA_XML));
+  assert.equal(chart.absoluteHeightM, 124.65); // winfo shows 124.65 m at 0.76 m
+  assert.equal(chart.currentLevelM, 0.76);
+  assert.equal(chart.leftBankM, 4.25);
+  assert.equal(chart.rightBankM, 3.88);
+  assert.equal(chart.redAlertM, 2.88);
+  // An empty reading must not be drawn as 0 m.
+  assert.equal(buildOpenDataChart(parseOpenDataStation(OPEN_DATA_XML, "DR0-403")), null);
 });
 
 test("parseRainProbability takes today's highest 12h PoP from the 3hr module", () => {
