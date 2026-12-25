@@ -23,6 +23,12 @@ export const WATER_POI_URL =
 // plain HTML page we can scrape server-side.
 export const WATER_CHART_BASE =
   "https://winfo.tycg.gov.tw/TYSAMOBILE/DataReview/D3_reservior_mountain.aspx";
+// 桃園市政府開放資料「桃園市政府自建水位站」(https://data.gov.tw/dataset/178962):
+// the same stations, ids and live readings as winfo.tycg.gov.tw, on a host that
+// also answers from outside Taiwan. winfo has been unreachable from the Actions
+// runners since 2026-10-28, so this is what keeps the water cards alive.
+export const WATER_OPENDATA_URL =
+  "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download";
 // Per-station逐三小時 forecast module (contains 降雨機率 / probability of precipitation).
 export const CWA_AGRIM_3HR_BASE = "https://www.cwa.gov.tw/V8/C/L/AgriM/MOD/3hr/";
 
@@ -33,6 +39,15 @@ export const FALLBACK_STATIONS = ["觀新橋"];
 // water.aspx (ddlStation=2 →「詳細資訊」`<a class="modal-box" id=…>`), which the
 // page turns into D3_reservior_mountain.aspx?no=<id>. Station ids are stable.
 export const TARGET_STATION_NO = "20160519140201";
+// Fixed 新街橋 survey values the open-data feed leaves out. Identical in all 861
+// winfo cross-sections prefetched 2026-06 ~ 2026-10; gaugeZeroM is the constant
+// difference between 水位海拔高 and 水位.
+export const TARGET_STATION_SURVEY = {
+  stream: "新街溪",
+  leftBankM: 4.25,
+  rightBankM: 3.88,
+  gaugeZeroM: 123.893,
+};
 
 const cache = new Map();
 
@@ -406,6 +421,77 @@ export async function getWaterStationChart(no = TARGET_STATION_NO) {
     found,
     source: url,
     updatedAt: new Date().toISOString(),
+  };
+}
+
+// ---- River-stage station via 桃園開放資料 (XML) -----------------------------
+// One <DATA> block per station. PHOTO_PATH holds an entity-escaped <img> tag.
+export function parseOpenDataStation(xml, no = TARGET_STATION_NO) {
+  for (const [, block] of xml.matchAll(/<DATA>([\s\S]*?)<\/DATA>/g)) {
+    const field = (name) => {
+      const m = block.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`));
+      return m ? m[1].trim() : "";
+    };
+    if (field("STATION_ID") !== no) continue;
+    // Number("") is 0, which would read as a real level — treat blank as missing.
+    const num = (name) => {
+      const v = field(name) === "" ? NaN : Number(field(name));
+      return Number.isFinite(v) ? v : null;
+    };
+    const photo = field("PHOTO_PATH")
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&")
+      .match(/\bsrc=["']?(https:\/\/[^\s"'>]+)/i);
+    return {
+      station: field("STATION"),
+      observedAt: field("DATATIME"),
+      levelM: num("WATERHEIGHT_M"),
+      yellowAlertM: num("YellowAlertLevel"),
+      redAlertM: num("RedAlertLevel"),
+      imageUrl: photo ? photo[1] : "",
+      lat: field("LAT"),
+      lon: field("LON"),
+    };
+  }
+  return null;
+}
+
+// Combine an open-data reading with the station's fixed survey values into the
+// same shape getWaterStationChart() returns, so the 剖面圖 renders identically.
+export function buildOpenDataChart(row, survey = TARGET_STATION_SURVEY) {
+  if (row?.levelM == null) return null;
+  return {
+    station: row.station,
+    absoluteHeightM: Number((survey.gaugeZeroM + row.levelM).toFixed(2)),
+    currentLevelM: row.levelM,
+    leftBankM: survey.leftBankM,
+    rightBankM: survey.rightBankM,
+    redAlertM: row.redAlertM,
+    yellowAlertM: row.yellowAlertM,
+    observedAt: row.observedAt,
+    found: true,
+    source: WATER_OPENDATA_URL,
+  };
+}
+
+export async function getWaterStationOpenData(no = TARGET_STATION_NO) {
+  const row = parseOpenDataStation(await fetchText(WATER_OPENDATA_URL, {}, 60_000), no);
+  if (row?.levelM == null) return { found: false, source: WATER_OPENDATA_URL };
+  return {
+    station: row.station,
+    stream: TARGET_STATION_SURVEY.stream,
+    level: `${row.levelM}m`,
+    bankHeight: `${TARGET_STATION_SURVEY.rightBankM}m`,
+    observedAt: row.observedAt,
+    // `live=1` is how winfo's own popup requests this same camera node.
+    imageUrl: row.imageUrl && !row.imageUrl.includes("?") ? `${row.imageUrl}?live=1` : row.imageUrl,
+    lat: row.lat,
+    lon: row.lon,
+    chart: buildOpenDataChart(row),
+    found: true,
+    source: WATER_OPENDATA_URL,
   };
 }
 
