@@ -1,10 +1,10 @@
 {
   "weather": {
     "station": "農工中心",
-    "observedAt": "12/27 (日) 02:00",
+    "observedAt": "12/27 (日) 07:00",
     "current": {
-      "temperatureC": "10",
-      "apparentTemperatureC": "7",
+      "temperatureC": "9",
+      "apparentTemperatureC": "6",
       "humidityPercent": "59",
       "hourlyRainMm": "0.0",
       "sunrise": "06:38",
@@ -18,7 +18,7 @@
     "source": "https://www.cwa.gov.tw/Data/js/3hr/ChartData_3hr_R_AgriM.js"
   },
   "radar": {
-    "observedAt": "2026/12/27 02:30",
+    "observedAt": "2026/12/27 07:10",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
@@ -28,27 +28,27 @@
     "found": true,
     "station": "新街橋",
     "stream": "新街溪",
-    "level": "0.71m",
+    "level": "0.69m",
     "bankHeight": "3.88m",
-    "observedAt": "2026-12-27 02:30:00",
+    "observedAt": "2026-12-27 07:20:00",
     "lat": "24.9628",
     "lon": "121.23013",
     "imageUrl": null,
     "chart": {
       "station": "新街橋",
-      "absoluteHeightM": 124.6,
-      "currentLevelM": 0.71,
+      "absoluteHeightM": 124.58,
+      "currentLevelM": 0.69,
       "leftBankM": 4.25,
       "rightBankM": 3.88,
       "redAlertM": 2.88,
       "yellowAlertM": 2.38,
-      "observedAt": "2026-12-27 02:30:00",
+      "observedAt": "2026-12-27 07:20:00",
       "found": true,
       "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
     },
     "liveUrl": "https://winfo.tycg.gov.tw/tysafep/Default.aspx",
     "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
   },
-  "generatedAt": "2026-12-26T18:41:56.771Z",
-  "generatedAtTaipei": "2026/12/27 02:41"
+  "generatedAt": "2026-12-26T23:28:25.452Z",
+  "generatedAtTaipei": "2026/12/27 07:28"
 }
