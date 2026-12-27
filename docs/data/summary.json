@@ -1,24 +1,24 @@
 {
   "weather": {
     "station": "農工中心",
-    "observedAt": "12/27 (日) 12:00",
+    "observedAt": "12/27 (日) 20:30",
     "current": {
-      "temperatureC": "11",
-      "apparentTemperatureC": "8",
-      "humidityPercent": "60",
+      "temperatureC": "10",
+      "apparentTemperatureC": "9",
+      "humidityPercent": "71",
       "hourlyRainMm": "0.0",
       "sunrise": "06:38",
       "sunset": "17:14"
     },
     "today": {
-      "highC": 12,
-      "lowC": 11,
+      "highC": 10,
+      "lowC": 10,
       "rainProbabilityPercent": 10
     },
     "source": "https://www.cwa.gov.tw/Data/js/3hr/ChartData_3hr_R_AgriM.js"
   },
   "radar": {
-    "observedAt": "2026/12/27 12:40",
+    "observedAt": "2026/12/27 20:40",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
@@ -30,7 +30,7 @@
     "stream": "新街溪",
     "level": "0.7m",
     "bankHeight": "3.88m",
-    "observedAt": "2026-12-27 12:50:00",
+    "observedAt": "2026-12-27 20:50:00",
     "lat": "24.9628",
     "lon": "121.23013",
     "imageUrl": null,
@@ -42,13 +42,13 @@
       "rightBankM": 3.88,
       "redAlertM": 2.88,
       "yellowAlertM": 2.38,
-      "observedAt": "2026-12-27 12:50:00",
+      "observedAt": "2026-12-27 20:50:00",
       "found": true,
       "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
     },
     "liveUrl": "https://winfo.tycg.gov.tw/tysafep/Default.aspx",
     "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
   },
-  "generatedAt": "2026-12-27T05:00:17.394Z",
-  "generatedAtTaipei": "2026/12/27 13:00"
+  "generatedAt": "2026-12-27T12:53:53.145Z",
+  "generatedAtTaipei": "2026/12/27 20:53"
 }
