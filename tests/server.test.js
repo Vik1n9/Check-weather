@@ -17,6 +17,7 @@ import {
   readScriptVar,
   getQuakes,
   QUAKE_CRON,
+  quakeTrigger,
   parseQuakeList,
   parseQuakeReport,
   getCameraSnapshot,
@@ -392,12 +393,13 @@ test("getCameraSnapshot accepts stills and rejects streams, errors and empty bod
 });
 
 const quakePath = "/V8/C/E/EQ/EQ115083-1221-172337.html"; // 2026-12-21 17:23:37 in Taipei
-const quakePage = (counties) => `
+const quakePage = (stations, county = "2級") => `
   <meta property="og:image" content="https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png" />
   <h3 class="yellow-dot-title">第 083 號顯著有感地震報告</h3>
   <span>即在花蓮縣政府北北東方  33.1  公里 ，位於花蓮縣近海</span>
   <li><i></i>地震深度：14.9公里</li><li><i></i>芮氏規模：4.1</li>
-  ${counties.map(([name, level]) => `<a href="#c">${name}地區最大震度 ${level}</a>`).join("")}`;
+  <a href="#c">桃園市地區最大震度 ${county}</a>
+  ${stations.map(([name, level]) => `<span class="span_location" title="站碼：X">${name} ${level}</span>`).join("")}`;
 
 test("earthquake list and report pages are parsed, and a changed format is an error", () => {
   assert.deepEqual(parseQuakeList(`<a href="${quakePath}"></a><a href="${quakePath}"></a>`), [{
@@ -405,15 +407,17 @@ test("earthquake list and report pages are parsed, and a changed format is an er
     originAt: "2026-12-21T09:23:37.000Z",
     url: `https://www.cwa.gov.tw${quakePath}`,
   }]);
-  assert.deepEqual(parseQuakeReport(quakePage([["宜蘭縣", "4級"], ["桃園市", "5弱"]])), {
+  assert.deepEqual(parseQuakeReport(quakePage([["三光", "5強"], ["中壢", "4級"], ["中壢", "5弱"]], "5強")), {
     title: "第 083 號顯著有感地震報告",
     intensity: "5弱",
+    countyIntensity: "5強",
     magnitude: "4.1",
     depthKm: "14.9",
     location: "花蓮縣近海",
     imageUrl: "https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png",
   });
-  assert.equal(parseQuakeReport(quakePage([["宜蘭縣", "4級"]])).intensity, null);
+  assert.equal(parseQuakeReport(quakePage([["中壢", "5弱"], ["中壢", "5強"]])).intensity, "5強");
+  assert.equal(parseQuakeReport(quakePage([["三光", "4級"]])).intensity, null);
   assert.throws(() => parseQuakeList("<html></html>"), /格式改變/);
   assert.throws(() => parseQuakeReport("<html></html>"), /格式改變/);
 });
@@ -424,7 +428,7 @@ test("getQuakes keeps a local earthquake for two hours from when it was first se
   let time = 0; // moves fetchText's cache on between runs
   t.mock.method(Date, "now", () => origin + (time += 3600_000));
   t.mock.method(console, "error", () => {});
-  let report = quakePage([["桃園市", "2級"]]);
+  let report = quakePage([["中壢", "2級"]]);
   t.mock.method(globalThis, "fetch", async (url) =>
     url.endsWith("EQ_ROW.html") ? new Response(`<a href="${quakePath}">`)
     : report ? new Response(report)
@@ -434,7 +438,7 @@ test("getQuakes keeps a local earthquake for two hours from when it was first se
   assert.equal(first.items[0].intensity, "2級");
   assert.equal(first.items[0].until, new Date(minutes(126)).toISOString());
 
-  report = quakePage([["桃園市", "3級"]]); // revised: new intensity, same end
+  report = quakePage([["中壢", "3級"]]); // revised: new intensity, same end
   const revised = await getQuakes(first, minutes(11));
   assert.equal(revised.items[0].intensity, "3級");
   assert.equal(revised.items[0].until, first.items[0].until);
@@ -444,26 +448,26 @@ test("getQuakes keeps a local earthquake for two hours from when it was first se
   assert.equal(failed.items.length, 1);
   assert.equal(failed.checkedAt, revised.checkedAt);
 
-  report = quakePage([["桃園市", "3級"]]);
+  report = quakePage([["中壢", "3級"]]);
   assert.equal((await getQuakes(revised, minutes(125))).items.length, 1);
   assert.equal((await getQuakes(revised, minutes(127))).items.length, 0);
   assert.equal((await getQuakes(null, minutes(121))).items.length, 0); // seen too late
 
   const shown = async (level) => {
-    report = quakePage([["宜蘭縣", "4級"], ["桃園市", level]]);
+    report = quakePage([["三光", "4級"], ["中壢", level]]);
     return (await getQuakes(null, minutes(6))).items.length;
   };
   assert.deepEqual([await shown("1級"), await shown("2級"), await shown("5弱"), await shown("7級")], [0, 1, 1, 1]);
-  report = quakePage([["桃園市", "1級"]]);
+  report = quakePage([["中壢", "1級"]]);
   assert.equal((await getQuakes(revised, minutes(16))).items.length, 0); // revised down
 
-  report = quakePage([["宜蘭縣", "4級"]]);
-  assert.equal((await getQuakes(null, minutes(6))).items.length, 0); // not felt in 桃園市
+  report = quakePage([["三光", "4級"]]);
+  assert.equal((await getQuakes(null, minutes(6))).items.length, 0); // not felt in 中壢
 });
 
 test("an earthquake turns the dashboard severe until it ends or is closed", () => {
   const now = Date.parse("2026-12-21T10:00:00Z");
-  const quakes = { items: [{ id: "a", until: "2026-12-21T11:30:00Z", intensity: "3級", magnitude: "4.1", location: "花蓮縣近海" }] };
+  const quakes = { items: [{ id: "a", until: "2026-12-21T11:30:00Z", scope: "中壢震度", level: "3級", magnitude: "4.1", location: "花蓮縣近海" }] };
   const level = (closed, at) => evaluateAlert({}, at, activeQuakes(quakes, closed, at)).level;
   assert.equal(level([], now), "severe");
   assert.equal(level(["a"], now), "unknown");
@@ -476,4 +480,18 @@ test("the earthquake trigger is the one configured in wrangler.jsonc", async () 
   assert.ok(config.includes(`"${QUAKE_CRON}"`));
   // The Workers runtime refuses to start if the entry module exports a plain value.
   assert.deepEqual(Object.keys(worker), ["default"]);
+});
+
+test("an earthquake counts from 2 in 中壢 or 3 anywhere in 桃園市", () => {
+  const scope = (intensity, countyIntensity) => {
+    const hit = quakeTrigger({ intensity, countyIntensity });
+    return hit && `${hit.scope} ${hit.level}`;
+  };
+  assert.equal(scope("2級", "2級"), "中壢震度 2級");
+  assert.equal(scope("2級", "4級"), "中壢震度 2級");
+  assert.equal(scope("1級", "3級"), "桃園市最大震度 3級");
+  assert.equal(scope(null, "5弱"), "桃園市最大震度 5弱"); // station missing from the report
+  assert.equal(scope("1級", "2級"), null);
+  assert.equal(scope(null, "2級"), null); // report 082 of 2026-12-02
+  assert.equal(scope(null, null), null);
 });
