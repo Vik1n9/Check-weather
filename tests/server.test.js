@@ -16,13 +16,23 @@ import {
   appendWaterHistory,
   readScriptVar,
   getQuakes,
+  checkBackups,
+  clearFetchCache,
   QUAKE_CRON,
   quakeTrigger,
   parseQuakeList,
   parseQuakeReport,
+  parseScwebList,
+  parseScwebReport,
+  parseNcdrFeed,
+  parseNcdrCap,
   getCameraSnapshot,
+  CWA_QUAKE_LIST_URL,
+  SCWEB_HOME_URL,
+  SCWEB_DETAIL_BASE,
+  NCDR_FEED_URL,
 } from "../scripts/sources.mjs";
-import { activeQuakes, evaluateAlert } from "../docs/alert.js";
+import { activeQuakes, evaluateAlert, intensityRank, quakeMoreText } from "../docs/alert.js";
 import * as worker from "../worker/index.js";
 import { tempColor } from "../docs/temp-color.js";
 
@@ -511,4 +521,589 @@ test("an earthquake counts from 2 in 中壢 or 3 anywhere in 桃園市", () => {
   assert.equal(scope("1級", "2級"), null);
   assert.equal(scope(null, "2級"), null); // report 082 of 2026-12-02
   assert.equal(scope(null, null), null);
+});
+
+// ---- Strongest-first and backup quake sources -----------------------------
+
+const SCWEB_083_ID = "2026122117233741083";
+const SCWEB_083_URL = `${SCWEB_DETAIL_BASE}${SCWEB_083_ID}`;
+const NCDR_CAP_URL =
+  "https://alerts.ncdr.nat.gov.tw/Capstorage/CWA/2026/Earthquake/CWA-EQ115083-2026-1221-172337.cap";
+const NCDR_FEED_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><id>CWA-EQ115083-2026-1221-172337</id><link rel="alternate" href="${NCDR_CAP_URL}" /></entry></feed>`;
+
+const scwebList = (ids) => ids.map((id) => `<a href="/zh-tw/earthquake/details/${id}">地震</a>`).join("");
+const scwebPage = ({
+  no = "083",
+  depth = "14.9",
+  magnitude = "4.1",
+  place = "花蓮縣近海",
+  county = "4 級",
+  stations = [["中壢", "4 級"]],
+} = {}) => `
+  <span class="title eqResultBoxHead">第${no}號</span>
+  <span class="title">地震深度：</span>
+  <div class="text">${depth} 公里</div>
+  <span class="title">芮氏規模：</span>
+  <div class="text">${magnitude}</div>
+  <span class="title">相對位置：</span>
+  <div class="text">宜蘭縣政府東南東方 25.6 公里 (位於${place})</div>
+  <a href="javascript:" class="eqResultLevelOpen">桃園市地區最大震度 ${county}</a>
+  <ul class="BulSet eqResultLevelList">
+    ${stations.map(([name, level]) => `<li>${name} ${level}</li>`).join("")}
+  </ul>`;
+
+const ncdrCap = (countyLevel = "4級") => `<?xml version="1.0" encoding="UTF-8"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+  <identifier>CWA-EQ115083-2026-1221-172337</identifier>
+  <info>
+    <headline>地震報告</headline>
+    <parameter><valueName>EventOriginTime</valueName><value>2026-12-21T17:23:37+08:00</value></parameter>
+    <parameter><valueName>EventMagnitudeDescription</valueName><value>芮氏規模4.1</value></parameter>
+    <parameter><valueName>EventDepth</valueName><value>14.9公里</value></parameter>
+    <parameter><valueName>EventLocationName</valueName><value>花蓮縣近海</value></parameter>
+    <parameter><valueName>LocalMaxIntensity</valueName><value>4級;"宜蘭縣";Taiwan_Geocode_103;10002;;;"CAP-EQ:1.0"</value></parameter>
+    <parameter><valueName>LocalMaxIntensity</valueName><value>${countyLevel};"桃園市";Taiwan_Geocode_103;68000;;;"CAP-EQ:1.0"</value></parameter>
+    <resource>
+      <resourceDesc>地震報告圖</resourceDesc>
+      <mimeType>image/png</mimeType>
+      <uri>https://scweb.cwa.gov.tw/webdata/OLDEQ/202612/${SCWEB_083_ID}_H.png</uri>
+    </resource>
+  </info>
+</alert>`;
+
+let fakeNow = 0;
+function mockFetch(t, handler) {
+  clearFetchCache();
+  t.mock.method(Date, "now", () => (fakeNow += 3600_000));
+  t.mock.method(console, "error", () => {});
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    calls.push(String(url));
+    return handler(String(url));
+  });
+  return calls;
+}
+
+test("activeQuakes orders by strongest level, then station, then newest", () => {
+  const now = Date.parse("2026-12-30T00:00:00Z");
+  const until = new Date(now + 3600_000).toISOString();
+  const q = (id, intensity, countyIntensity, minutesAgo) => ({
+    id,
+    originAt: new Date(now - minutesAgo * 60_000).toISOString(),
+    until,
+    intensity,
+    countyIntensity,
+  });
+  const ids = (items) => activeQuakes({ items }, [], now).map((item) => item.id);
+
+  assert.deepEqual(ids([q("weak", "5弱", "5弱", 1), q("strong-county", "1級", "5強", 30)]),
+    ["strong-county", "weak"]);
+  assert.deepEqual(ids([q("station-strong", "5強", "5強", 30), q("county-only", "5弱", "5強", 1)]),
+    ["station-strong", "county-only"]);
+  assert.deepEqual(ids([q("main", "5弱", "5弱", 20), q("after", "2級", "2級", 1)]),
+    ["main", "after"]);
+  assert.deepEqual(ids([q("older", "3級", "4級", 30), q("newer", "3級", "4級", 1)]),
+    ["newer", "older"]);
+  assert.deepEqual(ids([q("missing", null, null, 1), q("one", "1級", "1級", 30)]),
+    ["one", "missing"]);
+  assert.deepEqual(ids([q("missing-station", null, "3級", 30), q("two", "2級", "2級", 1)]),
+    ["missing-station", "two"]);
+  assert.equal(intensityRank(null), -1);
+  assert.ok(intensityRank("5弱") < intensityRank("5強"));
+});
+
+test("quakeMoreText describes the newest quake when the shown one is older", () => {
+  const until = "2026-12-30T02:00:00.000Z";
+  const item = (id, originAt, scope, level, magnitude) => ({
+    id, originAt, until, scope, level, magnitude,
+  });
+  const strong = item("strong", "2026-12-21T09:23:37.000Z", "中壢震度", "5弱", "6.2");
+  const newest = item("newest", "2026-12-21T09:40:00.000Z", "桃園市最大震度", "3級", "4.5");
+  const third = item("third", "2026-12-21T09:10:00.000Z", "中壢震度", "2級", "4.1");
+
+  assert.equal(quakeMoreText([]), "");
+  assert.equal(quakeMoreText([strong]), "");
+  assert.equal(quakeMoreText([strong, newest]),
+    "最新一起：17:40 桃園市最大震度 3級（規模 4.5）");
+  assert.equal(quakeMoreText([strong, newest, third]),
+    "最新一起：17:40 桃園市最大震度 3級（規模 4.5），2 小時內共 3 起");
+  assert.equal(quakeMoreText([newest, strong]), "2 小時內另有 1 起達警報標準的地震");
+  assert.equal(quakeMoreText([newest, strong, third]), "2 小時內另有 2 起達警報標準的地震");
+});
+
+test("scweb list and detail pages use the same quake id and report fields", () => {
+  assert.deepEqual(
+    parseScwebList(`<a href="/zh-tw/earthquake/details/${SCWEB_083_ID}">a</a>
+      <a href="/zh-tw/earthquake/details/2026123000091437">b</a>`),
+    [
+      {
+        id: "2026-12-21T09:23:37.000Z",
+        originAt: "2026-12-21T09:23:37.000Z",
+        url: SCWEB_083_URL,
+      },
+      {
+        id: "2026-12-29T16:09:14.000Z",
+        originAt: "2026-12-29T16:09:14.000Z",
+        url: `${SCWEB_DETAIL_BASE}2026123000091437`,
+      },
+    ],
+  );
+  assert.throws(() => parseScwebList("<html></html>"), /格式改變/);
+
+  assert.deepEqual(parseScwebReport(scwebPage({
+    no: "156",
+    depth: "67.7",
+    magnitude: "7.0",
+    place: "臺灣東部海域",
+    county: "4 級",
+    stations: [["大溪", "4 級"], ["中壢", "4 級"]],
+  }), "2026122723055670156"), {
+    title: "第 156 號地震報告",
+    intensity: "4級",
+    countyIntensity: "4級",
+    magnitude: "7.0",
+    depthKm: "67.7",
+    location: "臺灣東部海域",
+    imageUrl: "https://scweb.cwa.gov.tw/webdata/OLDEQ/202612/2026122723055670156_H.png",
+  });
+  const strong = parseScwebReport(scwebPage({
+    county: "5 弱",
+    stations: [["中壢", "5 弱"]],
+  }), SCWEB_083_ID);
+  assert.equal(strong.intensity, "5弱");
+  assert.equal(strong.countyIntensity, "5弱");
+  assert.equal(parseScwebReport(scwebPage({ stations: [["大溪", "4 級"]] })).intensity, null);
+  assert.throws(() => parseScwebReport("<html></html>"), /格式改變/);
+});
+
+test("NCDR feed and CAP parsers read the county intensity and picture", () => {
+  assert.deepEqual(parseNcdrFeed(NCDR_FEED_XML), [{
+    id: "2026-12-21T09:23:37.000Z",
+    originAt: "2026-12-21T09:23:37.000Z",
+    url: NCDR_CAP_URL,
+  }]);
+  assert.deepEqual(parseNcdrFeed(`<feed xmlns="http://www.w3.org/2005/Atom"></feed>`), []);
+  assert.throws(() => parseNcdrFeed("<html></html>"), /格式改變/);
+
+  assert.deepEqual(parseNcdrCap(ncdrCap("4級")), {
+    id: "2026-12-21T09:23:37.000Z",
+    originAt: "2026-12-21T09:23:37.000Z",
+    title: "地震報告",
+    intensity: null,
+    countyIntensity: "4級",
+    magnitude: "4.1",
+    depthKm: "14.9",
+    location: "花蓮縣近海",
+    imageUrl: `https://scweb.cwa.gov.tw/webdata/OLDEQ/202612/${SCWEB_083_ID}_H.png`,
+  });
+  assert.equal(parseNcdrCap(ncdrCap("2級")).countyIntensity, "2級");
+  assert.throws(() => parseNcdrCap("<alert></alert>"), /格式改變/);
+});
+
+test("scweb and NCDR parsers still give intensities when depth and place are missing", () => {
+  const scweb = parseScwebReport(`
+    <span class="title">芮氏規模：</span>
+    <div class="text">4.1</div>
+    <a href="javascript:" class="eqResultLevelOpen">桃園市地區最大震度 4 級</a>
+    <ul><li>中壢 4 級</li></ul>
+  `, SCWEB_083_ID);
+  assert.equal(scweb.magnitude, "4.1");
+  assert.equal(scweb.intensity, "4級");
+  assert.equal(scweb.countyIntensity, "4級");
+  assert.equal(scweb.depthKm, null);
+  assert.equal(scweb.location, null);
+
+  const cap = parseNcdrCap(`<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <info>
+      <parameter><valueName>EventOriginTime</valueName><value>2026-12-21T17:23:37+08:00</value></parameter>
+      <parameter><valueName>EventMagnitudeDescription</valueName><value>芮氏規模4.1</value></parameter>
+      <parameter><valueName>LocalMaxIntensity</valueName><value>4級;"桃園市";Taiwan_Geocode_103;68000;;;"CAP-EQ:1.0"</value></parameter>
+    </info>
+  </alert>`);
+  assert.equal(cap.magnitude, "4.1");
+  assert.equal(cap.countyIntensity, "4級");
+  assert.equal(cap.depthKm, null);
+  assert.equal(cap.location, null);
+  assert.equal(cap.imageUrl, null);
+});
+
+const QUAKE_ORIGIN = Date.parse("2026-12-21T09:23:37Z");
+const QUAKE_NOW = QUAKE_ORIGIN + 6 * 60_000;
+const QUAKE_083 = "/V8/C/E/EQ/EQ115083-1221-172337.html";
+const QUAKE_084 = "/V8/C/E/EQ/EQ115084-1221-172400.html";
+const QUAKE_084_RAW = "2026122117240041084";
+const SCWEB_084_URL = `${SCWEB_DETAIL_BASE}${QUAKE_084_RAW}`;
+
+test("getQuakes uses scweb when the www list is 403", async (t) => {
+  const calls = mockFetch(t, (url) => {
+    if (url === CWA_QUAKE_LIST_URL) return new Response("", { status: 403 });
+    if (url === SCWEB_HOME_URL) return new Response(scwebList([SCWEB_083_ID]));
+    if (url === SCWEB_083_URL)
+      return new Response(scwebPage({ county: "2 級", stations: [["中壢", "2 級"]] }));
+    return new Response("", { status: 500 });
+  });
+
+  const result = await getQuakes(null, QUAKE_NOW);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].source, "scweb");
+  assert.equal(result.items[0].intensity, "2級");
+  assert.equal(result.items[0].scope, "中壢震度");
+  assert.equal(result.items[0].until, new Date(QUAKE_NOW + 2 * 3600_000).toISOString());
+  assert.equal(result.checkedAt, new Date(QUAKE_NOW).toISOString());
+  assert.ok(!calls.some((url) => url.startsWith("https://alerts.ncdr.nat.gov.tw")));
+});
+
+test("getQuakes uses scweb only for the one www report that failed", async (t) => {
+  const calls = mockFetch(t, (url) => {
+    if (url === CWA_QUAKE_LIST_URL) return new Response(`<a href="${QUAKE_083}"><a href="${QUAKE_084}">`);
+    if (url.endsWith(QUAKE_083)) return new Response("", { status: 403 });
+    if (url.endsWith(QUAKE_084)) return new Response(quakePage([["中壢", "3級"]], "4級"));
+    if (url === SCWEB_HOME_URL) return new Response(scwebList([SCWEB_083_ID, QUAKE_084_RAW]));
+    if (url === SCWEB_083_URL)
+      return new Response(scwebPage({ county: "2 級", stations: [["中壢", "2 級"]] }));
+    return new Response("", { status: 500 });
+  });
+
+  const result = await getQuakes(null, QUAKE_NOW);
+  assert.equal(result.items.length, 2);
+  const bySource = new Map(result.items.map((item) => [item.source, item]));
+  assert.equal(bySource.get("cwa").intensity, "3級");
+  assert.equal(bySource.get("scweb").intensity, "2級");
+  assert.equal(result.checkedAt, new Date(QUAKE_NOW).toISOString());
+  assert.deepEqual(calls.filter((url) => url.startsWith(SCWEB_DETAIL_BASE)), [SCWEB_083_URL]);
+  assert.ok(!calls.some((url) => url.startsWith("https://alerts.ncdr.nat.gov.tw")));
+});
+
+test("getQuakes does not request scweb when www is complete", async (t) => {
+  const calls = mockFetch(t, (url) => {
+    if (url === CWA_QUAKE_LIST_URL) return new Response(`<a href="${QUAKE_083}">`);
+    if (url.endsWith(QUAKE_083)) return new Response(quakePage([["中壢", "2級"]]));
+    return new Response("", { status: 500 });
+  });
+
+  const result = await getQuakes(null, QUAKE_NOW);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].source, "cwa");
+  assert.equal(result.checkedAt, new Date(QUAKE_NOW).toISOString());
+  assert.ok(!calls.includes(SCWEB_HOME_URL));
+  assert.ok(!calls.some((url) => url.startsWith("https://alerts.ncdr.nat.gov.tw")));
+});
+
+test("getQuakes falls back to NCDR for 桃園 4級 but keeps checkedAt", async (t) => {
+  const previous = { items: [], checkedAt: "2026-12-21T08:00:00.000Z" };
+  mockFetch(t, (url) => {
+    if (url === CWA_QUAKE_LIST_URL || url === SCWEB_HOME_URL)
+      return new Response("", { status: 403 });
+    if (url === NCDR_FEED_URL) return new Response(NCDR_FEED_XML);
+    if (url === NCDR_CAP_URL) return new Response(ncdrCap("4級"));
+    return new Response("", { status: 500 });
+  });
+
+  const result = await getQuakes(previous, QUAKE_NOW);
+  assert.equal(result.items.length, 1);
+  const [item] = result.items;
+  assert.equal(item.source, "ncdr");
+  assert.equal(item.intensity, null);
+  assert.equal(item.countyIntensity, "4級");
+  assert.equal(item.scope, "桃園市最大震度");
+  assert.equal(item.level, "4級");
+  assert.equal(result.checkedAt, previous.checkedAt);
+  assert.equal(evaluateAlert({}, QUAKE_NOW, activeQuakes(result, [], QUAKE_NOW)).level, "severe");
+});
+
+test("getQuakes does not alert when NCDR only has 桃園 2級", async (t) => {
+  const previous = { items: [], checkedAt: "2026-12-21T08:00:00.000Z" };
+  mockFetch(t, (url) => {
+    if (url === CWA_QUAKE_LIST_URL || url === SCWEB_HOME_URL)
+      return new Response("", { status: 403 });
+    if (url === NCDR_FEED_URL) return new Response(NCDR_FEED_XML);
+    if (url === NCDR_CAP_URL) return new Response(ncdrCap("2級"));
+    return new Response("", { status: 500 });
+  });
+
+  const result = await getQuakes(previous, QUAKE_NOW);
+  assert.equal(result.items.length, 0);
+  assert.equal(result.checkedAt, previous.checkedAt);
+});
+
+test("NCDR does not remove a stored quake when it has no station intensity", async (t) => {
+  const id = new Date(QUAKE_ORIGIN).toISOString();
+  const until = new Date(QUAKE_NOW + 3600_000).toISOString();
+  const previous = {
+    items: [{
+      id,
+      originAt: id,
+      until,
+      title: "第 083 號顯著有感地震報告",
+      scope: "中壢震度",
+      level: "2級",
+      intensity: "2級",
+      countyIntensity: "2級",
+      magnitude: "4.1",
+      depthKm: "14.9",
+      location: "花蓮縣近海",
+      imageUrl: "https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png",
+      source: "cwa",
+    }],
+    checkedAt: "2026-12-21T08:00:00.000Z",
+  };
+  mockFetch(t, (url) => {
+    if (url === CWA_QUAKE_LIST_URL || url === SCWEB_HOME_URL)
+      return new Response("", { status: 403 });
+    if (url === NCDR_FEED_URL) return new Response(NCDR_FEED_XML);
+    if (url === NCDR_CAP_URL) return new Response(ncdrCap("2級"));
+    return new Response("", { status: 500 });
+  });
+
+  const result = await getQuakes(previous, QUAKE_NOW);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].source, "cwa");
+  assert.equal(result.items[0].intensity, "2級");
+  assert.equal(result.items[0].until, until);
+});
+
+test("NCDR does not replace a stored cwa quake with station intensity", async (t) => {
+  const id = new Date(QUAKE_ORIGIN).toISOString();
+  const stored = {
+    id,
+    originAt: id,
+    until: new Date(QUAKE_NOW + 3600_000).toISOString(),
+    title: "第 083 號顯著有感地震報告",
+    scope: "中壢震度",
+    level: "4級",
+    intensity: "4級",
+    countyIntensity: "4級",
+    magnitude: "4.1",
+    depthKm: "14.9",
+    location: "花蓮縣近海",
+    imageUrl: "https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png",
+    source: "cwa",
+  };
+  const previous = {
+    items: [stored],
+    checkedAt: "2026-12-21T08:00:00.000Z",
+  };
+  mockFetch(t, (url) => {
+    if (url === CWA_QUAKE_LIST_URL || url === SCWEB_HOME_URL)
+      return new Response("", { status: 403 });
+    if (url === NCDR_FEED_URL) return new Response(NCDR_FEED_XML);
+    if (url === NCDR_CAP_URL) return new Response(ncdrCap("4級"));
+    return new Response("", { status: 500 });
+  });
+
+  const result = await getQuakes(previous, QUAKE_NOW);
+  assert.equal(result.items.length, 1);
+  assert.deepEqual(result.items[0], stored);
+});
+
+test("getQuakes keeps unexpired stored quakes when all sources fail", async (t) => {
+  const activeId = "2026-12-21T09:23:37.000Z";
+  const expiredId = "2026-12-21T07:00:00.000Z";
+  const previous = {
+    items: [
+      { id: activeId, originAt: activeId, until: new Date(QUAKE_NOW + 3600_000).toISOString(),
+        scope: "中壢震度", level: "2級", intensity: "2級", magnitude: "4.1" },
+      { id: expiredId, originAt: expiredId, until: new Date(QUAKE_NOW - 60_000).toISOString(),
+        scope: "中壢震度", level: "2級", intensity: "2級", magnitude: "4.1", source: "cwa" },
+    ],
+    checkedAt: "2026-12-21T08:00:00.000Z",
+  };
+  mockFetch(t, () => new Response("", { status: 503 }));
+
+  const result = await getQuakes(previous, QUAKE_NOW);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].id, activeId);
+  assert.equal(result.items[0].source, "cwa");
+  assert.equal(result.checkedAt, previous.checkedAt);
+});
+
+test("a stored quake keeps its until when a different source reads it again", async (t) => {
+  const id = new Date(QUAKE_ORIGIN).toISOString();
+  const until = new Date(QUAKE_NOW + 3600_000).toISOString();
+  const previous = {
+    items: [{
+      id, originAt: id, until,
+      title: "第 083 號顯著有感地震報告",
+      scope: "中壢震度", level: "2級", intensity: "2級", countyIntensity: "2級",
+      magnitude: "4.1", depthKm: "14.9", location: "花蓮縣近海",
+      imageUrl: "https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png",
+      source: "cwa",
+    }],
+    checkedAt: "2026-12-21T08:00:00.000Z",
+  };
+  let stage = "scweb";
+  mockFetch(t, (url) => {
+    if (stage === "scweb") {
+      if (url === CWA_QUAKE_LIST_URL) return new Response("", { status: 403 });
+      if (url === SCWEB_HOME_URL) return new Response(scwebList([SCWEB_083_ID]));
+      if (url === SCWEB_083_URL)
+        return new Response(scwebPage({ county: "3 級", stations: [["中壢", "3 級"]] }));
+    } else {
+      if (url === CWA_QUAKE_LIST_URL || url === SCWEB_HOME_URL)
+        return new Response("", { status: 403 });
+      if (url === NCDR_FEED_URL) return new Response(NCDR_FEED_XML);
+      if (url === NCDR_CAP_URL) return new Response(ncdrCap("4級"));
+    }
+    return new Response("", { status: 500 });
+  });
+
+  const viaScweb = await getQuakes(previous, QUAKE_NOW);
+  assert.equal(viaScweb.items[0].source, "scweb");
+  assert.equal(viaScweb.items[0].intensity, "3級");
+  assert.equal(viaScweb.items[0].until, until);
+
+  stage = "ncdr";
+  const viaNcdr = await getQuakes(viaScweb, QUAKE_NOW);
+  assert.deepEqual(viaNcdr.items[0], viaScweb.items[0]);
+
+  const ncdrPrevious = {
+    items: [{
+      ...viaScweb.items[0],
+      source: "ncdr",
+      intensity: null,
+      scope: "桃園市最大震度",
+      level: "3級",
+      countyIntensity: "3級",
+    }],
+    checkedAt: viaScweb.checkedAt,
+  };
+  const updated = await getQuakes(ncdrPrevious, QUAKE_NOW);
+  assert.equal(updated.items[0].source, "ncdr");
+  assert.equal(updated.items[0].countyIntensity, "4級");
+  assert.equal(updated.items[0].until, until);
+});
+
+test("checkBackups waits 55 minutes before trying again", async (t) => {
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  const old = {
+    triedAt: new Date(now - 54 * 60_000).toISOString(),
+    scweb: "2026-12-20T00:00:00.000Z",
+    ncdr: "2026-12-20T01:00:00.000Z",
+  };
+  const calls = mockFetch(t, () => new Response("", { status: 503 }));
+  const notDue = await checkBackups(old, now);
+  assert.equal(notDue, old);
+  assert.equal(calls.length, 0);
+});
+
+test("checkBackups records triedAt and keeps the last success time after failures", async (t) => {
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  const old = {
+    triedAt: new Date(now - 56 * 60_000).toISOString(),
+    scweb: "2026-12-20T00:00:00.000Z",
+    ncdr: "2026-12-20T01:00:00.000Z",
+  };
+  let mode = "both-fail";
+  mockFetch(t, (url) => {
+    if (mode === "both-fail") return new Response("", { status: 503 });
+    if (url === SCWEB_HOME_URL && mode === "mixed") return new Response("", { status: 503 });
+    if (url === SCWEB_HOME_URL) return new Response(scwebList([SCWEB_083_ID]));
+    if (url === NCDR_FEED_URL) return new Response(`<feed xmlns="http://www.w3.org/2005/Atom"></feed>`);
+    return new Response("", { status: 500 });
+  });
+
+  const failed = await checkBackups(old, now);
+  assert.deepEqual(failed, {
+    triedAt: new Date(now).toISOString(),
+    scweb: old.scweb,
+    ncdr: old.ncdr,
+  });
+
+  clearFetchCache();
+  mode = "mixed";
+  const mixed = await checkBackups(old, now);
+  assert.deepEqual(mixed, {
+    triedAt: new Date(now).toISOString(),
+    scweb: old.scweb,
+    ncdr: new Date(now).toISOString(),
+  });
+
+  clearFetchCache();
+  mode = "ok";
+  const bothOk = await checkBackups(old, now);
+  assert.deepEqual(bothOk, {
+    triedAt: new Date(now).toISOString(),
+    scweb: new Date(now).toISOString(),
+    ncdr: new Date(now).toISOString(),
+  });
+});
+
+function fakeKv(initial = {}) {
+  const kv = {
+    store: new Map(Object.entries(initial)),
+    puts: [],
+    failPutKey: null,
+    failGetKey: null,
+    async get(key, type) {
+      if (key === kv.failGetKey) throw new Error(`read ${key} failed`);
+      const value = kv.store.get(key);
+      if (value == null) return null;
+      return type === "json" ? JSON.parse(value) : value;
+    },
+    async put(key, value) {
+      kv.puts.push(key);
+      if (key === kv.failPutKey) throw new Error(`write ${key} failed`);
+      kv.store.set(key, value);
+    },
+    async getWithMetadata(key) {
+      return { value: kv.store.get(key) ?? null, metadata: null };
+    },
+  };
+  return kv;
+}
+
+test("checkQuakes writes each KV key once and isolates backup health failures", async (t) => {
+  clearFetchCache();
+  let now = Date.parse("2026-12-21T09:30:00Z");
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(console, "error", () => {});
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const link = String(url);
+    if (link === CWA_QUAKE_LIST_URL) return new Response(`<a href="${QUAKE_083}">`);
+    if (link.endsWith(QUAKE_083)) return new Response(quakePage([["中壢", "2級"]]));
+    if (link === SCWEB_HOME_URL) return new Response(scwebList([SCWEB_083_ID]));
+    if (link === NCDR_FEED_URL) return new Response(`<feed xmlns="http://www.w3.org/2005/Atom"></feed>`);
+    return new Response("", { status: 500 });
+  });
+
+  const kv = fakeKv();
+  const env = { DATA: kv };
+  await worker.default.scheduled({ cron: QUAKE_CRON }, env);
+  assert.deepEqual(kv.puts, ["quakes.json", "quake-backups.json"]);
+  const storedQuakes = JSON.parse(kv.store.get("quakes.json"));
+  assert.ok(!("backups" in storedQuakes));
+  assert.equal(storedQuakes.items[0].source, "cwa");
+  const health = {
+    triedAt: new Date(now).toISOString(),
+    scweb: new Date(now).toISOString(),
+    ncdr: new Date(now).toISOString(),
+  };
+  assert.deepEqual(JSON.parse(kv.store.get("quake-backups.json")), health);
+
+  const response = await worker.default.fetch(
+    new Request("https://example.test/data/quake-backups.json"), env, {},
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), health);
+  const missing = await worker.default.fetch(
+    new Request("https://example.test/data/quake-backups.json"), { DATA: fakeKv() }, {},
+  );
+  assert.equal(missing.status, 404);
+
+  kv.puts.length = 0;
+  now += 5 * 60_000;
+  await worker.default.scheduled({ cron: QUAKE_CRON }, env);
+  assert.deepEqual(kv.puts, ["quakes.json"]);
+
+  kv.puts.length = 0;
+  kv.failPutKey = "quake-backups.json";
+  now += 56 * 60_000;
+  await assert.doesNotReject(worker.default.scheduled({ cron: QUAKE_CRON }, env));
+  assert.deepEqual(kv.puts, ["quakes.json", "quake-backups.json"]);
+
+  const readFailKv = fakeKv();
+  readFailKv.failGetKey = "quake-backups.json";
+  await assert.doesNotReject(worker.default.scheduled({ cron: QUAKE_CRON }, { DATA: readFailKv }));
+  assert.deepEqual(readFailKv.puts, ["quakes.json"]);
 });

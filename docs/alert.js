@@ -42,9 +42,34 @@ export function evaluateWater(water, now = Date.now()) {
   return { state, level, yellow, red };
 }
 
+// 震度 levels from 1 to 7; "5弱" < "5強". Missing intensity ranks below 1級.
+export function intensityRank(level) {
+  if (!level) return -1;
+  const value = parseInt(String(level), 10);
+  if (!Number.isFinite(value)) return -1;
+  return value + (String(level).includes("強") ? 0.5 : 0);
+}
+
 // Quakes still to be shown: within their display time and not closed by hand.
+// Strongest first, so an aftershock never hides the main shock.
 export function activeQuakes(quakes, closed = [], now = Date.now()) {
-  return (quakes?.items || []).filter((q) => Date.parse(q.until) > now && !closed.includes(q.id));
+  const top = (q) => Math.max(intensityRank(q.intensity), intensityRank(q.countyIntensity));
+  const newest = (q) => Date.parse(q.originAt ?? q.id) || 0;
+  return (quakes?.items || [])
+    .filter((q) => Date.parse(q.until) > now && !closed.includes(q.id))
+    .sort((a, b) => top(b) - top(a) || intensityRank(b.intensity) - intensityRank(a.intensity) || newest(b) - newest(a));
+}
+
+// Text under the pop-up when there is more than one active quake.
+export function quakeMoreText(quakes) {
+  if (!quakes || quakes.length <= 1) return "";
+  const [shown] = quakes;
+  const newest = quakes.reduce((latest, q) => (Date.parse(q.originAt) > Date.parse(latest.originAt) ? q : latest));
+  if (Date.parse(shown.originAt) >= Date.parse(newest.originAt))
+    return `2 小時內另有 ${quakes.length - 1} 起達警報標準的地震`;
+  const hhmm = new Date(Date.parse(newest.originAt) + 8 * HOUR).toISOString().slice(11, 16);
+  const count = quakes.length >= 3 ? `，2 小時內共 ${quakes.length} 起` : "";
+  return `最新一起：${hhmm} ${newest.scope} ${newest.level}（規模 ${newest.magnitude ?? "--"}）${count}`;
 }
 
 // 大雨特報, one step below the severe 豪雨 levels of the same warning (W26).
@@ -56,7 +81,7 @@ const quakeWarning = (q) => ({
   severe: true,
 });
 
-// `quakes` are the active ones, newest first; only the newest is named.
+// `quakes` are the active ones, strongest first; only the first is named.
 export function evaluateAlert(data, now = Date.now(), quakes = []) {
   const slots = data?.weather?.rainSlots;
   const red = maxRainWithin(slots, RED_HOURS, now);

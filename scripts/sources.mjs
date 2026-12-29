@@ -2,6 +2,8 @@
 // Imported by the Cloudflare Worker, the Actions prefetch script and the local dev
 // server, so it sticks to web-standard APIs (no node:* imports).
 
+import { intensityRank } from "../docs/alert.js";
+
 export const CWA_CHART_URL = "https://www.cwa.gov.tw/Data/js/3hr/ChartData_3hr_R_AgriM.js";
 export const CWA_GT_URL = "https://www.cwa.gov.tw/Data/js/GT/TableData_GT_R_AgriM.js";
 export const CWA_RADAR_LIST_URL = "https://www.cwa.gov.tw/Data/js/obs_img/Observe_radar.js";
@@ -57,6 +59,11 @@ export const TARGET_STATION_SURVEY = {
 };
 
 const cache = new Map();
+
+// Lets tests isolate the module-level fetch cache between runs.
+export function clearFetchCache() {
+  cache.clear();
+}
 
 export function htmlText(input = "") {
   return input
@@ -469,8 +476,16 @@ export const QUAKE_STATION = "中壢"; // 氣象署 has two stations of this nam
 export const QUAKE_MIN_INTENSITY = 2; // 震度 at the station
 export const QUAKE_MIN_COUNTY_INTENSITY = 3; // 最大震度 in 桃園市
 export const CWA_QUAKE_LIST_URL = "https://www.cwa.gov.tw/V8/C/E/MOD/EQ_ROW.html";
+export const SCWEB_HOME_URL = "https://scweb.cwa.gov.tw/";
+export const SCWEB_DETAIL_BASE = "https://scweb.cwa.gov.tw/zh-tw/earthquake/details/";
+export const SCWEB_IMAGE_BASE = "https://scweb.cwa.gov.tw/webdata/OLDEQ/";
+export const NCDR_FEED_URL = "https://alerts.ncdr.nat.gov.tw/RssAtomFeed.ashx?AlertType=6";
 export const QUAKE_CRON = "*/5 * * * *"; // as written in wrangler.jsonc
 export const QUAKE_ALERT_MS = 2 * 3600_000; // how long one stays on the dashboard
+export const BACKUP_CHECK_MS = 55 * 60_000;
+
+const NCDR_MIN_INTERVAL_MS = 3000; // the site allows one request per 3 seconds
+let ncdrLastRequestAt = 0;
 
 // The latest reports, newest first. The page name carries 民國年, report number and
 // origin time: EQ115083-1221-172337.html. The number may be assigned later, so the
@@ -486,8 +501,151 @@ export function parseQuakeList(html) {
   });
 }
 
-// "5弱" < "5強": orders the ten 震度 levels.
-const intensityRank = (level) => parseInt(level, 10) + (level.includes("強") ? 0.5 : 0);
+// scweb details links carry the origin time plus magnitude x10 and report number:
+// 2026122117233741083 = 2026-12-21 17:23:37, M4.1, report 083. The id is the
+// origin time, the same ISO string parseQuakeList() makes.
+export function parseScwebList(html) {
+  const ids = new Set();
+  for (const match of String(html).matchAll(/\/zh-tw\/earthquake\/details\/(\d{16}(?:\d{3})?)(?=["'?#\/\s<]|$)/gi))
+    ids.add(match[1]);
+  if (!ids.size) throw new Error("地震列表格式改變，找不到任何地震報告");
+  return [...ids].map((raw) => {
+    const [y, mo, d, h, mi, s] = [raw.slice(0, 4), raw.slice(4, 6), raw.slice(6, 8),
+      raw.slice(8, 10), raw.slice(10, 12), raw.slice(12, 14)].map(Number);
+    const originAt = new Date(Date.UTC(y, mo - 1, d, h - 8, mi, s)).toISOString();
+    return { id: originAt, originAt, url: `${SCWEB_DETAIL_BASE}${raw}` };
+  });
+}
+
+// scweb shows levels with a space ("4 級", "5 弱"); keep the existing CWA form.
+function normalizeIntensity(raw) {
+  const clean = String(raw).replace(/\s+/g, "");
+  const match = clean.match(/^(\d)([弱強])?級?$/);
+  return match ? `${match[1]}${match[2] ?? "級"}` : clean;
+}
+
+// scweb detail page: the same report data as the CWA page, with county blocks.
+export function parseScwebReport(html, scwebId = "", station = QUAKE_STATION, county = TARGET_COUNTY) {
+  const page = String(html);
+  const fields = {};
+  for (const match of page.matchAll(/<span class="title">([\s\S]*?)<\/span>\s*<div class="text">([\s\S]*?)<\/div>/gi)) {
+    const key = htmlText(match[1]).replace(/[：:]\s*$/, "");
+    fields[key] = htmlText(match[2]);
+  }
+  const magnitude = fields["芮氏規模"]?.match(/[\d.]+/)?.[0] ?? null;
+  const depthKm = fields["地震深度"]?.match(/[\d.]+/)?.[0] ?? null;
+  const location = fields["相對位置"]?.match(/[（(]位於([^）)]+)[）)]/)?.[1]?.trim() ?? null;
+  if (!magnitude || !page.includes("地區最大震度") || !page.includes("eqResultLevelOpen"))
+    throw new Error("地震報告格式改變，讀不到規模或震度");
+
+  const level = "(\\d(?:\\s*[弱強])?\\s*級?)";
+  const countyRaw = page.match(new RegExp(`${county}地區最大震度\\s*${level}`))?.[1];
+  const readings = [];
+  for (const match of page.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+    const item = htmlText(match[1]);
+    const hit = item.match(/^(.+?)\s+(\d(?:\s*[弱強])?\s*級?)$/);
+    if (hit && hit[1].replace(/\s/g, "") === station) readings.push(normalizeIntensity(hit[2]));
+  }
+  readings.sort((a, b) => intensityRank(b) - intensityRank(a));
+  const reportNo = page.match(/class="title eqResultBoxHead">\s*第\s*(\d+)\s*號/)?.[1];
+  const rawId = scwebId
+    || page.match(/\/webdata\/OLDEQ\/\d{6}\/(\d{16}(?:\d{3})?)_[A-Za-z]+\.(?:png|gif)/)?.[1]
+    || page.match(/\/earthquake\/Imgs\/(\d{16}(?:\d{3})?)/)?.[1]
+    || "";
+  const imageUrl = rawId ? `${SCWEB_IMAGE_BASE}${rawId.slice(0, 6)}/${rawId}_H.png` : null;
+  return {
+    title: reportNo ? `第 ${reportNo} 號地震報告` : "地震報告",
+    intensity: readings[0] ?? null,
+    countyIntensity: countyRaw ? normalizeIntensity(countyRaw) : null,
+    magnitude,
+    depthKm,
+    location,
+    imageUrl,
+  };
+}
+
+// NCDR Atom feed: one entry per report; the CAP link has the full details.
+export function parseNcdrFeed(xml) {
+  const text = String(xml);
+  if (!/<feed\b[^>]*>[\s\S]*<\/feed>/i.test(text) && !/<feed\b[^>]*\/>/i.test(text))
+    throw new Error("NCDR 地震列表格式改變");
+  const entries = [];
+  for (const match of text.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)) {
+    const body = match[1];
+    const rawId = body.match(/<id>\s*([\s\S]*?)\s*<\/id>/i)?.[1]?.trim();
+    const link = body.match(/<link\b[^>]*\bhref=["']([^"']+)["']/i)?.[1];
+    const time = rawId?.match(/(\d{4})-(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/);
+    if (!time || !link) throw new Error("NCDR 地震列表格式改變");
+    const [y, mo, d, h, mi, s] = time.slice(1).map(Number);
+    const originAt = new Date(Date.UTC(y, mo - 1, d, h - 8, mi, s)).toISOString();
+    entries.push({ id: originAt, originAt, url: link });
+  }
+  return entries;
+}
+
+// NCDR CAP: county intensities only, so station intensity stays null.
+export function parseNcdrCap(xml, county = TARGET_COUNTY) {
+  const text = String(xml);
+  if (!/<alert\b/i.test(text)) throw new Error("NCDR 地震報告格式改變");
+  const params = {};
+  const localMax = [];
+  for (const match of text.matchAll(/<parameter\b[^>]*>([\s\S]*?)<\/parameter>/gi)) {
+    const body = match[1];
+    const name = htmlText(body.match(/<valueName>([\s\S]*?)<\/valueName>/i)?.[1] ?? "");
+    const value = htmlText(body.match(/<value>([\s\S]*?)<\/value>/i)?.[1] ?? "");
+    if (name === "LocalMaxIntensity") localMax.push(value);
+    else if (name) params[name] = value;
+  }
+  const originMs = Date.parse(params.EventOriginTime ?? "");
+  const magnitude = params.EventMagnitudeDescription?.match(/[\d.]+/)?.[0] ?? null;
+  const depthKm = params.EventDepth?.match(/[\d.]+/)?.[0] ?? null;
+  const location = params.EventLocationName ?? null;
+  if (!Number.isFinite(originMs) || !magnitude || !localMax.length)
+    throw new Error("NCDR 地震報告格式改變");
+
+  const levels = [];
+  for (const raw of localMax) {
+    const [levelPart, countyPart] = raw.split(";").map((part) => part.trim());
+    const name = (countyPart ?? "").replace(/^["']|["']$/g, "");
+    if (name === county) levels.push(normalizeIntensity(levelPart));
+  }
+  levels.sort((a, b) => intensityRank(b) - intensityRank(a));
+  let imageUrl = null;
+  for (const match of text.matchAll(/<resource\b[^>]*>([\s\S]*?)<\/resource>/gi)) {
+    const body = match[1];
+    const desc = htmlText(body.match(/<resourceDesc>([\s\S]*?)<\/resourceDesc>/i)?.[1] ?? "");
+    if (desc.includes("地震報告圖")) {
+      imageUrl = htmlText(body.match(/<uri>([\s\S]*?)<\/uri>/i)?.[1] ?? "") || null;
+      break;
+    }
+  }
+  const originAt = new Date(originMs).toISOString();
+  const title = htmlText(text.match(/<headline>([\s\S]*?)<\/headline>/i)?.[1] ?? "") || "地震報告";
+  return {
+    id: originAt,
+    originAt,
+    title,
+    intensity: null,
+    countyIntensity: levels[0] ?? null,
+    magnitude,
+    depthKm,
+    location,
+    imageUrl,
+  };
+}
+
+// Space NCDR requests, and skip the wait when fetchText already has a fresh copy.
+async function fetchNcdr(url) {
+  const cached = cache.get(`GET:${url}:`);
+  if (cached && Date.now() - cached.time < 60_000) return cached.text;
+  const now = Date.now();
+  if (ncdrLastRequestAt && now >= ncdrLastRequestAt) {
+    const wait = ncdrLastRequestAt + NCDR_MIN_INTERVAL_MS - now;
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+  ncdrLastRequestAt = Date.now();
+  return fetchText(url);
+}
 
 // One report page. `intensity` is the reading at the station (the highest, if
 // several share the name), null when it is not listed, i.e. nothing was felt there.
@@ -525,27 +683,128 @@ export function quakeTrigger({ intensity, countyIntensity }) {
 // Quakes strong enough here that are still to be shown. `previous` is the last
 // result: it keeps the time each quake was first seen, from which its display
 // time counts. Reports are read again on every run, as 氣象署 may revise them.
+// Fallbacks are only read for what the earlier sources could not give us.
 export async function getQuakes(previous, now = Date.now()) {
-  const recent = parseQuakeList(await fetchText(CWA_QUAKE_LIST_URL))
-    .filter((q) => now - Date.parse(q.originAt) < QUAKE_ALERT_MS);
-  const results = await Promise.allSettled(recent.map(async (q) => ({ ...q, ...parseQuakeReport(await fetchText(q.url)) })));
+  const items = new Map((previous?.items ?? []).map((q) => [q.id, { source: "cwa", ...q }]));
+  const resolved = new Set();
+  const isRecent = (q) => now - Date.parse(q.originAt) < QUAKE_ALERT_MS;
+  const applyReport = (q, parsed, source) => {
+    const id = q.id;
+    resolved.add(id);
+    const value = { ...q, ...parsed, source };
+    const trigger = quakeTrigger(value);
+    if (trigger) {
+      const until = items.get(id)?.until ?? new Date(now + QUAKE_ALERT_MS).toISOString();
+      items.set(id, { ...value, ...trigger, until });
+    } else items.delete(id);
+  };
 
-  const items = new Map((previous?.items ?? []).map((q) => [q.id, q]));
-  let complete = true;
-  for (const { status, value, reason } of results) {
-    if (status === "rejected") {
-      complete = false;
-      console.error(`[quake] ${reason?.message}`);
-    } else if (quakeTrigger(value)) {
-      const until = items.get(value.id)?.until ?? new Date(now + QUAKE_ALERT_MS).toISOString();
-      items.set(value.id, { ...value, ...quakeTrigger(value), until });
-    } else items.delete(value.id);
+  let wwwRecent = null;
+  const missingWww = [];
+  try {
+    wwwRecent = parseQuakeList(await fetchText(CWA_QUAKE_LIST_URL)).filter(isRecent);
+  } catch (error) {
+    console.error(`[quake] cwa list: ${error.message}`);
   }
+  if (wwwRecent) {
+    const results = await Promise.allSettled(
+      wwwRecent.map(async (q) => ({ ...q, ...parseQuakeReport(await fetchText(q.url)) })),
+    );
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") applyReport(wwwRecent[index], result.value, "cwa");
+      else {
+        missingWww.push(wwwRecent[index]);
+        console.error(`[quake] cwa report: ${result.reason?.message}`);
+      }
+    });
+  }
+
+  let complete = wwwRecent !== null && missingWww.length === 0;
+
+  if (!complete) {
+    try {
+      const scwebRecent = parseScwebList(await fetchText(SCWEB_HOME_URL)).filter(isRecent);
+      let targets;
+      if (wwwRecent === null) targets = scwebRecent;
+      else {
+        const byId = new Map(scwebRecent.map((q) => [q.id, q]));
+        targets = missingWww.map((q) => byId.get(q.id)).filter(Boolean);
+      }
+      const results = await Promise.allSettled(
+        targets.map(async (q) => ({
+          q,
+          parsed: parseScwebReport(await fetchText(q.url), q.url.split("/").pop()),
+        })),
+      );
+      for (const result of results) {
+        if (result.status === "fulfilled") applyReport(result.value.q, result.value.parsed, "scweb");
+        else console.error(`[quake] scweb report: ${result.reason?.message}`);
+      }
+      complete = wwwRecent === null
+        ? results.every((result) => result.status === "fulfilled")
+        : missingWww.every((q) => resolved.has(q.id));
+    } catch (error) {
+      console.error(`[quake] scweb list: ${error.message}`);
+    }
+  }
+
+  if (!complete) {
+    try {
+      const entries = parseNcdrFeed(await fetchNcdr(NCDR_FEED_URL)).filter(isRecent);
+      for (const entry of entries) {
+        if (resolved.has(entry.id)) continue;
+        try {
+          const cap = parseNcdrCap(await fetchNcdr(entry.url));
+          if (resolved.has(cap.id)) continue;
+          const stored = items.get(cap.id);
+          // Keep a richer cwa/scweb reading; NCDR only updates its own quakes.
+          if (stored && stored.source !== "ncdr") continue;
+          const trigger = quakeTrigger(cap);
+          // No station intensity: NCDR can add or keep a quake, never remove one.
+          if (!trigger) continue;
+          const until = stored?.until ?? new Date(now + QUAKE_ALERT_MS).toISOString();
+          items.set(cap.id, { ...entry, ...cap, ...trigger, until, source: "ncdr" });
+          resolved.add(cap.id);
+        } catch (error) {
+          console.error(`[quake] ncdr report: ${error.message}`);
+        }
+      }
+    } catch (error) {
+      console.error(`[quake] ncdr feed: ${error.message}`);
+    }
+  }
+
   return {
     items: [...items.values()].filter((q) => Date.parse(q.until) > now).sort((a, b) => b.id.localeCompare(a.id)),
-    // Unchanged after an unreadable report, so the page notices if that lasts.
+    // NCDR alone cannot make this complete: it does not list the small quakes.
     checkedAt: complete ? new Date(now).toISOString() : previous?.checkedAt ?? null,
   };
+}
+
+// Hourly health check for the two backups, so a broken one is noticed even
+// when the main source works. Success times stay at the last successful read.
+export async function checkBackups(previous, now = Date.now()) {
+  const old = previous;
+  const at = typeof now === "number" ? now : now.getTime();
+  if (old?.triedAt && at - Date.parse(old.triedAt) <= BACKUP_CHECK_MS) return old;
+  const triedAt = new Date(at).toISOString();
+  const [scweb, ncdr] = await Promise.all([
+    fetchText(SCWEB_HOME_URL).then(parseScwebList).then(
+      () => triedAt,
+      (error) => {
+        console.error(`[quake] backup scweb: ${error.message}`);
+        return old?.scweb ?? null;
+      },
+    ),
+    fetchNcdr(NCDR_FEED_URL).then(parseNcdrFeed).then(
+      () => triedAt,
+      (error) => {
+        console.error(`[quake] backup ncdr: ${error.message}`);
+        return old?.ncdr ?? null;
+      },
+    ),
+  ]);
+  return { triedAt, scweb, ncdr };
 }
 
 // One still from the station camera. `?live=1` may answer with an endless stream,

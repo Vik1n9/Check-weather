@@ -29,6 +29,7 @@ test("each option of each category gives the expected alert result", () => {
       county: ["severe", "normal", "normal"],
       strong: ["severe", "normal", "normal"],
       multiple: ["severe", "normal", "normal"],
+      aftershock: ["severe", "normal", "normal"],
     },
     warning: {
       none: ["normal", "normal", "normal"],
@@ -77,6 +78,15 @@ test("rain data rebuilt at a later time still evaluates as red", () => {
   const alert = evaluateAlert(data.summary, later, activeQuakes(data.quakes, [], later));
   assert.equal(alert.level, "red");
   assert.equal(alert.rainLevel, "red");
+});
+
+test("the strongest quake is shown after a weaker aftershock", () => {
+  const now = Date.parse("2026-12-30T03:00:00Z");
+  const data = buildData({ quake: "aftershock" }, now, now);
+  assert.equal(data.quakes.items.length, 2);
+  const shown = activeQuakes(data.quakes, [], now);
+  assert.equal(shown[0].intensity, "5弱");
+  assert.equal(shown[1].intensity, "2級");
 });
 
 test("each simulated earthquake has the scope and level quakeTrigger gives", () => {

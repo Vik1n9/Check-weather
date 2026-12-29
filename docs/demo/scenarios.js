@@ -1,6 +1,8 @@
 // Simulated data for the demo site. No DOM access, so Node.js can run it.
 // The alert thresholds and quake trigger mirror docs/alert.js and scripts/sources.mjs.
 
+import { intensityRank } from "../alert.js";
+
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
 const QUAKE_IMAGE = "https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png";
@@ -37,6 +39,7 @@ export const CATEGORIES = [
       { value: "county", label: "桃園 3 級" },
       { value: "strong", label: "中壢 5 弱" },
       { value: "multiple", label: "連續 2 起" },
+      { value: "aftershock", label: "強震後餘震" },
     ],
   },
   {
@@ -83,7 +86,6 @@ const taipeiStamp = (ms) => new Date(ms + 8 * HOUR).toISOString().slice(0, 19).r
 // Same result as quakeTrigger() in scripts/sources.mjs.
 const QUAKE_MIN_INTENSITY = 2;
 const QUAKE_MIN_COUNTY_INTENSITY = 3;
-const intensityRank = (level) => parseInt(level, 10) + (String(level).includes("強") ? 0.5 : 0);
 
 function quakeTrigger({ intensity, countyIntensity }) {
   if (intensity && intensityRank(intensity) >= QUAKE_MIN_INTENSITY)
@@ -213,6 +215,18 @@ function quakeData(quake, quakeAtMs) {
       quakeItem({
         ...base, originMs: quakeAtMs - 10 * 60_000, title: "【測試】第 083 號顯著有感地震報告",
         intensity: "2級", countyIntensity: "2級",
+      }),
+    ];
+  }
+  if (quake === "aftershock") {
+    return [
+      quakeItem({
+        ...base, originMs: quakeAtMs, title: "【測試】第 084 號顯著有感地震報告",
+        intensity: "2級", countyIntensity: "2級",
+      }),
+      quakeItem({
+        ...base, originMs: quakeAtMs - 20 * 60_000, title: "【測試】第 083 號顯著有感地震報告",
+        intensity: "5弱", countyIntensity: "5弱", magnitude: "6.2", depthKm: "12.3",
       }),
     ];
   }
