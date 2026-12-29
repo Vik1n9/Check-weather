@@ -53,7 +53,7 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
   報告未列出中壢（無感或測站故障）時，只看全市最大震度。
   這是震後報告，不是地震預警。只有 Cloudflare 版支援，GitHub Pages 版會顯示「地震偵測中斷」。
 - 門檻與時數在 `docs/alert.js`，警報分級在 `scripts/sources.mjs` 的 `parseWarnings`。
-- 網址加 `?alert=normal|yellow|red|severe|unknown|water-yellow|water-red|quake` 可預覽各狀態。
+- 正式看板沒有測試或預覽控制；各種警報狀態請見下方「測試頁面（DEMO／DEBUG）」。
 
 ## 資料內容
 
@@ -103,7 +103,13 @@ GitHub Pages（main /docs）→ 顯示靜態頁面（讀 ./data/summary.json）
 - `scripts/prefetch.mjs` — 預抓腳本（唯一寫入 `docs/data/` 的程式）
 - `worker/index.js`、`wrangler.jsonc` — Cloudflare Worker 與其設定
 - `.github/workflows/prefetch.yml` — 定時排程與部署
-- `server.js` — **僅供本地開發**的靜態伺服器
+- `server.js` — **僅供本地開發**的靜態伺服器（可用 `SITE_DIR` 指定資料夾）
+- `demo/scenarios.js` — 測試用分類選項與模擬資料（純 JavaScript，可在 Node.js 執行）
+- `demo/demo.js` — 測試頁面的控制面板與瀏覽器端資料攔截
+- `demo/demo.css` — 測試頁面的橫幅、面板與按鈕樣式
+- `scripts/build-demo.mjs` — 將正式檔案與測試檔案建置到 `out/demo/`
+- `wrangler.demo.jsonc` — 測試站台獨立的 Cloudflare 設定（選用部署）
+- `tests/demo.test.js` — 測試頁面的模擬資料與設定測試
 
 ## GitHub Pages 設定（一次性）
 
@@ -126,3 +132,31 @@ npm test                          # 解析邏輯單元測試
 ```
 
 若無法連外，`docs/data/` 已附一份範例資料，可直接 `npm start` 預覽版面。
+
+## 測試頁面（DEMO／DEBUG）
+
+用來在不影響正式看板的情況下，以模擬資料檢查各種警報狀態與版面，避免測試時誤報或誤操作。
+測試頁面共用正式版的 `index.html`、`app.js`、`alert.js`、`temp-color.js` 與 `styles.css`，
+只額外加入模擬資料與控制面板；正式站台沒有任何測試控制，也不會載入測試檔案。
+
+```bash
+npm run demo
+```
+
+建置到 `out/demo/` 後開啟 <http://localhost:4174>。頁面頂端固定顯示「測試頁面・模擬資料，非實際警報」，
+可切換五個分類：
+
+- **降雨**：無雨、5 小時內、3 小時內、預報不足
+- **水位**：正常、黃色警戒、紅色警戒、讀值過舊、無資料
+- **地震**：無、中壢 2 級、桃園 3 級、中壢 5 弱、連續 2 起
+- **特報**：無、大雨、豪雨、大雷雨、陸上強風、颱風、多項同時
+- **系統**：正常、資料過舊、地震偵測中斷
+
+選擇會同步記在網址，例如 `?rain=red&water=yellow`；重新整理後仍保留。地震選項會重新開始計時，
+按「關閉」後再選地震可再次跳出。所有資料都是瀏覽器內產生的模擬資料，不會連線讀取正式資料。
+
+選用部署（使用獨立名稱的靜態站台，無法讀寫正式資料）：
+
+```bash
+npm run demo:build && npx wrangler deploy -c wrangler.demo.jsonc
+```

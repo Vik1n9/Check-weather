@@ -1,7 +1,8 @@
 // Local development server only.
 // Production is a static GitHub Pages site fed by scripts/prefetch.mjs (run in
 // GitHub Actions). For local dev: `npm run prefetch` to populate docs/data,
-// then `npm start` and open http://localhost:4173/.
+// then `npm start` and open http://localhost:4173/. SITE_DIR serves another
+// folder, e.g. SITE_DIR=out/demo for the demo site.
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -10,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { getWeather, getRiverStation, getRadar } from "./scripts/sources.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const publicDir = path.join(__dirname, "docs");
+const publicDir = path.resolve(__dirname, process.env.SITE_DIR || "docs");
 const port = Number(process.env.PORT || 4173);
 
 function setCors(res) {
