@@ -373,4 +373,5 @@ load();
 reloadIfUpdated();
 setInterval(load, DATA_POLL_MS);
 setInterval(reloadIfUpdated, DATA_POLL_MS);
+window.dashboardStarted = true; // stops the recovery timer in index.html
 setInterval(tick, TICK_MS);

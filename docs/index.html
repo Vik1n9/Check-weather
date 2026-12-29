@@ -84,6 +84,16 @@
         <div id="trendChart" class="trend-chart"></div>
       </section>
     </main>
+    <script>
+      // Recovery for the unattended TV: app.js cannot reload the page if it never
+      // started, e.g. when a deployment was still spreading and a file was missing.
+      // Checks the site first, so an outage does not end on a browser error page.
+      const recovery = setInterval(async () => {
+        if (window.dashboardStarted) return clearInterval(recovery);
+        const page = await fetch(location.href, { cache: "no-store" }).catch(() => null);
+        if (page?.ok) location.reload();
+      }, 30_000);
+    </script>
     <script src="./app.js" type="module"></script>
   </body>
 </html>

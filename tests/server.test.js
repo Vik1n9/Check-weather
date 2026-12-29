@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
 import {
   parseWaterRows,
@@ -341,4 +342,27 @@ test("tempColor runs from dark blue through yellow to red and clamps at both end
   assert.equal(tempColor(41), red);
   const hues = Array.from({ length: 18 }, (_, i) => Number(tempColor(13 + i).match(/([\d.]+)\)$/)[1]));
   assert.ok(hues.every((h, i) => i === 0 || h < hues[i - 1])); // no jumps back
+});
+
+test("index.html reloads until app.js has started, but not while the site is down", async () => {
+  const read = (file) => readFile(new URL(`../docs/${file}`, import.meta.url), "utf-8");
+  const script = (await read("index.html")).match(/<script>([\s\S]*?)<\/script>/)[1];
+  const run = async (started, fetch) => {
+    let check, reloads = 0, stopped = false;
+    new Function("window", "location", "fetch", "setInterval", "clearInterval", script)(
+      { dashboardStarted: started },
+      { href: "https://example.test/", reload: () => { reloads += 1; } },
+      fetch,
+      (callback) => { check = callback; return 1; },
+      () => { stopped = true; },
+    );
+    await check();
+    return { reloads, stopped };
+  };
+
+  assert.deepEqual(await run(undefined, async () => ({ ok: true })), { reloads: 1, stopped: false });
+  assert.deepEqual(await run(undefined, async () => ({ ok: false })), { reloads: 0, stopped: false });
+  assert.deepEqual(await run(undefined, async () => { throw new Error("offline"); }), { reloads: 0, stopped: false });
+  assert.deepEqual(await run(true, async () => ({ ok: true })), { reloads: 0, stopped: true });
+  assert.match(await read("app.js"), /^window\.dashboardStarted = true;/m);
 });
