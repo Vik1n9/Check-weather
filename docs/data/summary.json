@@ -150,8 +150,8 @@
     "stream": "新街溪",
     "level": "0.77m",
     "bankHeight": "3.88m",
-    "observedAt": "2026-12-30 03:50:00",
-    "observedAtIso": "2026-12-29T19:50:00.000Z",
+    "observedAt": "2026-12-30 04:00:00",
+    "observedAtIso": "2026-12-29T20:00:00.000Z",
     "lat": "24.9628",
     "lon": "121.23013",
     "imageUrl": "https://video3.wrbtycg.tw/node/image/6a183cd6-4b89-42e2-8bbf-6272fdbb8acb?live=1",
@@ -163,7 +163,7 @@
       "rightBankM": 3.88,
       "redAlertM": 2.88,
       "yellowAlertM": 2.38,
-      "observedAt": "2026-12-30 03:50:00",
+      "observedAt": "2026-12-30 04:00:00",
       "found": true,
       "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
     },
@@ -172,11 +172,11 @@
   },
   "warnings": {
     "items": [],
-    "checkedAt": "2026-12-29T20:02:48.657Z",
+    "checkedAt": "2026-12-29T20:05:36.911Z",
     "source": "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js"
   },
-  "generatedAt": "2026-12-29T20:02:56.951Z",
-  "generatedAtTaipei": "2026/12/30 04:02",
+  "generatedAt": "2026-12-29T20:05:44.105Z",
+  "generatedAtTaipei": "2026/12/30 04:05",
   "radar": {
     "observedAt": "2026/12/30 03:50",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
