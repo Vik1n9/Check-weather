@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 
-import { CATEGORIES, buildData, normalizeSelection } from "../demo/scenarios.js";
+import { CATEGORIES, buildData, normalizeSelection } from "../docs/demo/scenarios.js";
 import { activeQuakes, evaluateAlert } from "../docs/alert.js";
 import { quakeTrigger } from "../scripts/sources.mjs";
 import { buildDemoHtml } from "../scripts/build-demo.mjs";
@@ -95,38 +95,22 @@ test("each simulated earthquake has the scope and level quakeTrigger gives", () 
   }
 });
 
-test("buildDemoHtml puts demo.js before app.js and rejects pages without app.js", async () => {
-  const html = await readFile(new URL("../docs/index.html", import.meta.url), "utf-8");
-  const page = buildDemoHtml(html);
-  assert.ok(page.includes('<title>【測試】農工中心氣象與水位</title>'));
-  assert.ok(page.includes('<meta name="robots" content="noindex, nofollow">'));
-  assert.ok(page.includes('<link rel="stylesheet" href="./demo.css">'));
-  assert.ok(page.indexOf("./demo.js") < page.indexOf("./app.js"));
-  const withoutApp = html.replace('<script src="./app.js" type="module"></script>', "");
-  assert.throws(() => buildDemoHtml(withoutApp), /app\.js/);
+const read = (file) => readFile(new URL(`../docs/${file}`, import.meta.url), "utf-8");
+
+test("the test page is the current dashboard page plus the demo files", async () => {
+  const html = await read("index.html");
+  const page = await read("demo/index.html");
+  assert.equal(page, buildDemoHtml(html), "run: npm run demo:build");
+  assert.match(page, /<title>【測試】/);
+  assert.ok(page.indexOf("./demo/demo.js") > 0 && page.indexOf("./demo/demo.js") < page.indexOf("./app.js"));
+  assert.ok(!page.includes("demo-link"));
+  assert.throws(() => buildDemoHtml(html.replace('<script src="./app.js" type="module"></script>', "")), /app\.js/);
 });
 
-test("production docs contain no demo hooks", async () => {
-  const dir = new URL("../docs/", import.meta.url);
-  const entries = await readdir(dir, { withFileTypes: true });
-  const forbidden = ["demo.js", "demo.css", "scenarios.js", "demoPanel", "URLSearchParams"];
-  for (const entry of entries) {
-    if (!entry.isFile() || !/\.(html|js|css)$/.test(entry.name)) continue;
-    const content = await readFile(new URL(entry.name, dir), "utf-8");
-    for (const token of forbidden) {
-      assert.ok(!content.includes(token), `${entry.name} contains ${token}`);
-    }
-  }
-});
-
-test("wrangler.demo.jsonc is isolated from production", async () => {
-  const demo = await readFile(new URL("../wrangler.demo.jsonc", import.meta.url), "utf-8");
-  const prod = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf-8");
-  for (const key of ["routes", "triggers", "kv_namespaces", "voriens.dev"]) {
-    assert.ok(!demo.includes(key), `demo config contains ${key}`);
-  }
-  const name = (text) => text.match(/"name"\s*:\s*"([^"]+)"/)?.[1];
-  assert.ok(name(demo));
-  assert.notEqual(name(demo), name(prod));
-  assert.ok(!/"main"\s*:/.test(demo));
+test("the dashboard only links to the test page and cannot simulate anything itself", async () => {
+  const html = await read("index.html");
+  assert.equal(html.match(/demo\//g).length, 1);
+  assert.match(html, /<a class="demo-link" href="\.\/demo\/">測試<\/a>/);
+  for (const file of ["app.js", "alert.js"])
+    assert.doesNotMatch(await read(file), /URLSearchParams|location\.search|scenarios\.js|buildData/);
 });

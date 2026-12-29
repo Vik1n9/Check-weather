@@ -1,5 +1,8 @@
 import { CATEGORIES, buildData, normalizeSelection } from "./scenarios.js";
-import { activeQuakes, evaluateAlert } from "./alert.js";
+import { activeQuakes, evaluateAlert } from "../alert.js";
+
+// Same origin as the real dashboard: earthquakes closed here must not reach its list.
+Object.defineProperty(window, "localStorage", { value: window.sessionStorage });
 
 // Intercept the three data requests before app.js starts loading.
 const originalFetch = window.fetch.bind(window);
@@ -89,7 +92,11 @@ const result = document.createElement("p");
 result.id = "demoResult";
 const actions = document.createElement("div");
 actions.className = "demo-actions";
-actions.append(reset, result);
+const back = document.createElement("a");
+back.id = "demoBack";
+back.href = document.baseURI; // the real dashboard, see build-demo.mjs
+back.textContent = "回正式看板";
+actions.append(reset, back, result);
 panel.append(actions);
 document.querySelector(".stage").append(panel);
 
@@ -100,7 +107,7 @@ toggle.addEventListener("click", () => {
 
 const strip = document.createElement("div");
 strip.id = "demoStrip";
-strip.textContent = "測試頁面・模擬資料，非實際警報";
+strip.textContent = "測試頁面・非實際警報・閒置 10 分鐘自動返回";
 document.body.prepend(strip);
 
 function syncButtons() {
@@ -131,7 +138,7 @@ async function apply() {
   writeQuery();
   syncButtons();
   updateResult(now);
-  const app = await import("./app.js");
+  const app = await import("../app.js");
   await app.load();
 }
 
@@ -154,3 +161,11 @@ new MutationObserver(() => updateResult()).observe(document.getElementById("quak
   attributes: true,
   attributeFilter: ["hidden"],
 });
+
+// The TV must not stay on simulated alerts if someone walks away.
+const IDLE_MS = 10 * 60_000;
+let lastUsed = Date.now();
+for (const type of ["pointerdown", "keydown"]) addEventListener(type, () => { lastUsed = Date.now(); }, true);
+setInterval(() => {
+  if (Date.now() - lastUsed >= IDLE_MS) location.replace(document.baseURI);
+}, 5_000);
