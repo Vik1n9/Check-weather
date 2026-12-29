@@ -1,4 +1,4 @@
-import { evaluateAlert, RAIN_THRESHOLD } from "./alert.js";
+import { evaluateAlert, evaluateWater, RAIN_THRESHOLD } from "./alert.js";
 
 const DATA_POLL_MS = 5 * 60_000; // re-reads the prefetched JSON, not the sources
 const IMAGE_MS = 3600_000; // how often images are fetched again
@@ -34,10 +34,13 @@ let history = [];
 let loadError = "";
 
 // ---- Alert ----------------------------------------------------------------
-// ?alert=yellow|red|severe|unknown|normal shows a level on demand, to check how
+// ?alert=yellow|red|severe|unknown|normal|water-yellow|water-red shows a level on demand, to check how
 // it looks on the TV. It is always labelled as a preview.
 const PREVIEW = new URLSearchParams(location.search).get("alert");
+const waterAt = (state, level) => ({ state, level, yellow: 2.38, red: 2.88 });
 const PREVIEWS = {
+  "water-yellow": { level: "yellow", rainLevel: "normal", warnings: [], rain3h: 20, rain5h: 30, water: waterAt("yellow", 2.45) },
+  "water-red": { level: "red", rainLevel: "normal", warnings: [], rain3h: 20, rain5h: 30, water: waterAt("red", 2.95) },
   normal: { level: "normal", rainLevel: "normal", warnings: [], rain3h: 20, rain5h: 30 },
   yellow: { level: "yellow", rainLevel: "yellow", warnings: [], rain3h: 60, rain5h: 90 },
   red: { level: "red", rainLevel: "red", warnings: [], rain3h: 90, rain5h: 90 },
@@ -49,21 +52,27 @@ const PREVIEWS = {
 };
 
 function rainText({ rainLevel, rain3h, rain5h }) {
-  if (rainLevel === "red") return `未來 3 小時內降雨機率 ${rain3h}%`;
-  if (rainLevel === "yellow") return `未來 5 小時內降雨機率 ${rain5h}%`;
+  if (rainLevel === "red") return `3 小時內降雨機率 ${rain3h}%`;
+  if (rainLevel === "yellow") return `5 小時內降雨機率 ${rain5h}%`;
   if (rainLevel === "normal") return `未來 5 小時降雨機率最高 ${rain5h}%`;
   return "降雨預報資料不足，無法判斷";
 }
 
-function warningText(w) {
-  const until = w.validTo ? `（至 ${fmtDay.format(new Date(w.validTo))} ${fmtTime.format(new Date(w.validTo))}）` : "";
-  return `${w.area}${w.name}${until}`;
+const WATER_NAMES = { red: "紅色警戒", yellow: "黃色警戒" };
+
+// Empty while the stream is normal: the water card already shows the reading.
+function waterText(water) {
+  if (WATER_NAMES[water?.state])
+    return `水位 ${water.level.toFixed(2)} m 達${WATER_NAMES[water.state]}`;
+  return water?.state === "unknown" ? "水位資料不足，無法判斷" : "";
 }
+
+const validity = (w) => (w.validTo ? `至 ${fmtDay.format(new Date(w.validTo))} ${fmtTime.format(new Date(w.validTo))}` : "");
 
 function renderAlert(now) {
   const alert = PREVIEWS[PREVIEW] || evaluateAlert(data, now);
   const severe = alert.warnings.filter((w) => w.severe);
-  const others = alert.warnings.filter((w) => !w.severe).map(warningText);
+  const others = alert.warnings.filter((w) => !w.severe).map((w) => w.name);
   document.body.dataset.level = alert.level;
 
   let title;
@@ -72,11 +81,17 @@ function renderAlert(now) {
     // Several at once: names only, so the bar stays on one line.
     const several = severe.length > 1;
     title = severe.map((w) => (several ? w.name.replace(/（.*?）/g, "") : w.name)).join("・");
-    detail = [...(several ? [] : severe.map(warningText)), rainText(alert), ...others].join("　");
+    detail = [several ? "" : [severe[0].area, validity(severe[0])].filter(Boolean).join("，"), waterText(alert.water), rainText(alert), ...others];
   } else {
-    title = { red: "即將降雨", yellow: "降雨注意", normal: "目前無警示", unknown: "無法判斷警示" }[alert.level];
-    detail = [rainText(alert), ...others].join("　");
+    // Name whatever put the dashboard at this level.
+    const causes = [];
+    if (alert.water?.state === alert.level && WATER_NAMES[alert.level]) causes.push(`溪水位${WATER_NAMES[alert.level]}`);
+    if (alert.rainLevel === alert.level)
+      causes.push({ red: "即將降雨", yellow: "降雨注意", normal: "目前無警示", unknown: "無法判斷警示" }[alert.level]);
+    title = causes.join("・");
+    detail = [waterText(alert.water), rainText(alert), ...others];
   }
+  detail = detail.filter(Boolean).join("　");
   text("alertTitle", PREVIEWS[PREVIEW] ? `【預覽】${title}` : title);
   text("alertDetail", detail);
   $("alertTitle").classList.toggle("several", severe.length > 1);
@@ -154,17 +169,15 @@ function renderWaterAge(water, now) {
 
 function renderWater(water) {
   const chart = water?.chart;
-  const level = parseFloat(water?.level);
-  const found = Boolean(water?.found) && Number.isFinite(level);
-  const [yellow, red] = [chart?.yellowAlertM, chart?.redAlertM];
+  const { state, level, yellow, red } = evaluateWater(water);
+  const found = Number.isFinite(level);
 
   text("waterStation", water?.station || "新街橋");
   text("waterLevel", found ? level.toFixed(2) : "--");
 
-  const state = !found || !isNum(yellow) || !isNum(red) ? "none" : level >= red ? "red" : level >= yellow ? "yellow" : "ok";
   $("waterBadge").dataset.state = state;
-  text("waterBadge", { none: found ? "無警戒值資料" : "無水位資料", ok: "低於警戒", yellow: "黃色警戒", red: "紅色警戒" }[state]);
-  text("waterMargin", state === "ok" ? `距黃色警戒 ${(yellow - level).toFixed(2)} m`
+  text("waterBadge", { unknown: found ? "無法判斷警戒" : "無水位資料", normal: "低於警戒", ...WATER_NAMES }[state]);
+  text("waterMargin", state === "normal" ? `距黃色警戒 ${(yellow - level).toFixed(2)} m`
     : state === "yellow" ? `距紅色警戒 ${(red - level).toFixed(2)} m`
     : state === "red" ? `超過紅色警戒 ${(level - red).toFixed(2)} m` : "");
 

@@ -306,3 +306,27 @@ test("parseWarnings fails loudly when the source changes format", () => {
   assert.throws(() => parseWarnings("var Other = 1;", "var WarnTown = {'6800200':[]};"), /changed format/);
   assert.throws(() => parseWarnings("var WarnAll = [];", "var WarnTown = {};"), /changed format/);
 });
+
+test("evaluateAlert includes the stream's own warning levels", () => {
+  const now = Date.parse("2026-12-29T00:00:00Z");
+  const at = (h) => new Date(now + h * 3600_000).toISOString();
+  const run = (level, { pop = 10, items = [], age = 0.5, water = {} } = {}) =>
+    evaluateAlert({
+      weather: { rainSlots: [{ start: at(-1), end: at(3), pop: 10 }, { start: at(3), end: at(6), pop }] },
+      warnings: { items },
+      water: { found: true, level, observedAtIso: at(-age), chart: { yellowAlertM: 2.38, redAlertM: 2.88 }, ...water },
+    }, now);
+
+  assert.equal(run("2.37m").level, "normal");
+  assert.equal(run("2.38m").level, "yellow"); // reaching the level counts
+  assert.equal(run("2.88m").level, "red");
+  assert.equal(run("2.95m", { pop: 90 }).level, "red"); // higher of the two wins
+  assert.equal(run("0.8m", { pop: 90 }).level, "yellow");
+  assert.equal(run("2.95m", { items: [{ severe: true }] }).level, "severe");
+
+  assert.equal(run("0.8m", { age: 4 }).water.state, "unknown");
+  assert.equal(run("0.8m", { age: 4 }).level, "normal"); // noted in text, background unchanged
+  assert.equal(run("2.95m", { age: 4 }).level, "red"); // an old high reading keeps alerting
+  assert.equal(run("0.8m", { water: { found: false } }).water.state, "unknown");
+  assert.equal(run("0.8m", { water: { chart: null } }).water.state, "unknown");
+});

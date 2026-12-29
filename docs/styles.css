@@ -111,7 +111,7 @@ body[data-level="severe"]::before {
 /* ---- Top bar ---- */
 .topbar {
   display: grid;
-  grid-template-columns: 4.6rem minmax(0, 1fr) 3.6rem;
+  grid-template-columns: 4.3rem minmax(0, 1fr) 2.8rem;
   align-items: center;
   gap: 0.3rem;
   color: var(--on-bg);
@@ -186,7 +186,7 @@ dd { font-size: 0.36rem; font-weight: 700; }
 .level { font-size: 0.96rem; line-height: 1; color: var(--blue); white-space: nowrap; }
 .level small { margin-left: 0.1rem; font-size: 0.42rem; }
 .badge { align-self: flex-start; margin-top: 0.12rem; padding: 0.04rem 0.16rem; border-radius: 0.06rem; font-size: 0.24rem; font-weight: 700; color: #fff; background: var(--muted); }
-.badge[data-state="ok"] { background: var(--green); }
+.badge[data-state="normal"] { background: var(--green); }
 .badge[data-state="yellow"] { background: #f7c325; color: var(--ink); }
 .badge[data-state="red"] { background: var(--warn-red); }
 .water-side p { margin: 0.08rem 0 0.12rem; font-size: 0.22rem; color: var(--muted); }
