@@ -6,7 +6,7 @@
 
 | 站台 | 資料更新 | 用途 |
 |---|---|---|
-| **https://dashboard.voriens.dev/**（Cloudflare Workers） | Cron Trigger 每小時 | **電視看板** |
+| **https://dashboard.voriens.dev/**（Cloudflare Workers） | Cron Trigger 每小時整點 | **電視看板** |
 | [GitHub Pages](https://vik1n9.github.io/Check-weather/) | GitHub Actions，設定每小時，但可能延遲數小時 | 過渡／備用 |
 
 GitHub 排程為盡力而為：2026-12 設定為每 2 小時，實測間隔約 5–9 小時，不適合用來判斷 3 小時內的警示。
@@ -25,11 +25,12 @@ GitHub 排程為盡力而為：2026-12 設定為每 2 小時，實測間隔約 5
 msedge --kiosk https://dashboard.voriens.dev/ --edge-kiosk-type=fullscreen
 ```
 
-頁面開啟後不需手動重新整理：每 5 分鐘檢查一次新資料，圖片每小時重抓，部署新版程式後約 5 分鐘內自動重新載入。
+頁面開啟後不需手動重新整理：每分鐘檢查一次新資料，圖片每小時重抓，部署新版程式後約 5 分鐘內自動重新載入。
 若程式未能啟動（例如部署期間檔案尚未到齊），每 30 秒自動重試，直到恢復。
 網路或網站中斷時保留最後畫面，恢復後自動接續。版面以 1920×1080 設計並隨視窗等比縮放，
 Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動。
 更新間隔在 `wrangler.jsonc` 的 `crons`；警報最多延遲約 1 小時才會反映。
+整點執行時，氣象署該整點的觀測通常尚未上架，因此顯示的多半是前一小時的觀測值。
 
 ### 警示規則
 
@@ -55,8 +56,8 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
   三個溫度大字與體感溫度依溫度漸變：13°C 以下深藍、21.5°C 黃、30°C 以上紅（`docs/temp-color.js`）。
 - **桃園市水情資訊網 — 新街橋**：從地圖 POI 來源（`proxy.ashx?op=GetAlertInfoPOI&type=WStation`）
   讀取新街橋即時水位、河岸高度、觀測時間與「官方測站即時影像」。該影像是純 `<img>`，
-  不受地圖頁 `X-Frame-Options` 限制，因此直接內嵌在頁面顯示；
-  影像離線時顯示提示文字。即時水位另以 `Default.aspx` 取得溪流名稱與備援水位。
+  不受地圖頁 `X-Frame-Options` 限制，因此可由瀏覽器直接載入；
+  Worker 每次排程會存一張截圖（`/data/camera.jpg`）並標示時間；抓不到時才由瀏覽器直接載入，再失敗則顯示提示文字。即時水位另以 `Default.aspx` 取得溪流名稱與備援水位。
 - **新街橋水位圖（剖面圖）**：水情網「詳細資訊」彈窗的剖面圖由
   `TYSAMOBILE/DataReview/D3_reservior_mountain.aspx?no=<測站編號>` 提供（新街橋編號
   `20160519140201`，取自 `water.aspx` 本局列管水位站清單的「詳細資訊」連結）。該頁把海拔高、
@@ -73,7 +74,7 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
 ## 架構
 
 ```
-Cloudflare Cron（每小時）→ worker/index.js → 寫入 KV → 回應 /data/*.json
+Cloudflare Cron（每小時整點）→ worker/index.js → 寫入 KV → 回應 /data/*.json
 GitHub Actions（每小時／可手動）→ scripts/prefetch.mjs → docs/data/（以下路徑）
   └─ 兩者共用 scripts/collect.mjs
        ├─ 氣象署 .js → 今日最高/最低溫              → docs/data/summary.json
@@ -87,7 +88,7 @@ GitHub Actions（每小時／可手動）→ scripts/prefetch.mjs → docs/data/
   └─ commit docs/data/* 回 repo
 GitHub Pages（main /docs）→ 顯示靜態頁面（讀 ./data/summary.json）
   └─ 水位圖以行內 SVG 重繪剖面圖（海拔高／左右岸／黃紅警戒／目前水位）
-  └─ 測站即時影像直接內嵌（純 <img>），離線時顯示提示文字
+  └─ 測站影像顯示排程截圖；沒有截圖時直接載入（純 <img>），再失敗則顯示提示文字
 ```
 
 - `docs/` — 靜態站台（`index.html` / `app.js` / `styles.css`）與預抓產物 `docs/data/`

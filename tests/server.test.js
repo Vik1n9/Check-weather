@@ -15,6 +15,7 @@ import {
   parseTaipeiTime,
   appendWaterHistory,
   readScriptVar,
+  getCameraSnapshot,
 } from "../scripts/sources.mjs";
 import { evaluateAlert } from "../docs/alert.js";
 import { tempColor } from "../docs/temp-color.js";
@@ -365,4 +366,22 @@ test("index.html reloads until app.js has started, but not while the site is dow
   assert.deepEqual(await run(undefined, async () => { throw new Error("offline"); }), { reloads: 0, stopped: false });
   assert.deepEqual(await run(true, async () => ({ ok: true })), { reloads: 0, stopped: true });
   assert.match(await read("app.js"), /^window\.dashboardStarted = true;/m);
+});
+
+test("getCameraSnapshot accepts stills and rejects streams, errors and empty bodies", async (t) => {
+  const answer = (body, type, status = 200) =>
+    t.mock.method(globalThis, "fetch", async () => new Response(body, { status, headers: { "Content-Type": type } }));
+  answer("jpeg-bytes", "image/jpeg");
+  const shot = await getCameraSnapshot("https://camera.test/");
+  assert.equal(shot.type, "image/jpeg");
+  assert.equal(shot.body.byteLength, 10);
+  for (const [body, type, status] of [
+    ["x", "multipart/x-mixed-replace; boundary=f"],
+    ["<html>", "text/html"],
+    ["x", "image/jpeg", 503],
+    ["", "image/jpeg"],
+  ]) {
+    answer(body, type, status);
+    await assert.rejects(getCameraSnapshot("https://camera.test/"), /camera answered/);
+  }
 });

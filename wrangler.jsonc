@@ -5,8 +5,8 @@
   "compatibility_date": "2026-12-01",
   // DNS 紀錄與憑證由 Cloudflare 在部署時自動建立。
   "routes": [{ "pattern": "dashboard.voriens.dev", "custom_domain": true }],
-  // 每小時一次（UTC 分鐘數與臺灣相同）。氣象署與水位站的整點、半點資料此時已上架。
-  "triggers": { "crons": ["37 * * * *"] },
+  // 每小時整點（UTC 的分鐘數與臺灣相同）。
+  "triggers": { "crons": ["0 * * * *"] },
   "assets": {
     "directory": "./docs",
     "binding": "ASSETS",

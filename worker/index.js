@@ -2,9 +2,26 @@
 // A Cron Trigger collects every source hourly into KV; /data/*.json is answered
 // from there. See wrangler.jsonc and the README for deployment.
 import { collect } from "../scripts/collect.mjs";
+import { getCameraSnapshot } from "../scripts/sources.mjs";
 
 // Data older than this means a cron run was missed (or none has happened yet).
 const OVERDUE_MS = 90 * 60_000;
+
+const CAMERA = "camera.jpg";
+
+// Stores one still of the station camera per run. Returns its time, or null when
+// the camera was out of reach; the page then loads the camera directly instead.
+async function saveSnapshot(env, url) {
+  if (!url) return null;
+  try {
+    const { type, body } = await getCameraSnapshot(url);
+    await env.DATA.put(CAMERA, body, { metadata: { type } });
+    return new Date().toISOString();
+  } catch (error) {
+    console.warn(`[camera] ${error.message}`);
+    return null;
+  }
+}
 
 async function refresh(env) {
   const [previous, history] = await Promise.all([
@@ -14,6 +31,7 @@ async function refresh(env) {
   // The very first run starts from the history committed with the site.
   const seed = history ?? (await (await env.ASSETS.fetch("https://assets.local/data/water-history.json")).json());
   const next = await collect(previous ?? {}, seed);
+  if (next.summary.water) next.summary.water.snapshotAt = await saveSnapshot(env, next.summary.water.imageUrl);
   await Promise.all([
     env.DATA.put("summary.json", JSON.stringify(next.summary), { metadata: { at: Date.now() } }),
     env.DATA.put("water-history.json", JSON.stringify(next.history)),
@@ -28,6 +46,13 @@ export default {
   // Only /data/* reaches the Worker (run_worker_first); the rest is static.
   async fetch(request, env, ctx) {
     const file = new URL(request.url).pathname.slice("/data/".length);
+    if (file === CAMERA) {
+      const { value, metadata } = await env.DATA.getWithMetadata(CAMERA, "arrayBuffer");
+      if (!value) return new Response("Not found", { status: 404 });
+      return new Response(value, {
+        headers: { "Content-Type": metadata?.type ?? "image/jpeg", "Cache-Control": "no-store" },
+      });
+    }
     if (file !== "summary.json" && file !== "water-history.json") {
       // Notably radar.png: the committed copy is old and must not pass for current.
       return new Response("Not found", { status: 404 });
