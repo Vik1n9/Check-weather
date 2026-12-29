@@ -1,4 +1,4 @@
-import { activeQuakes, evaluateAlert, evaluateWater, isHeavyRain, RAIN_THRESHOLD } from "./alert.js";
+import { activeQuakes, evaluateAlert, evaluateWater, isHeavyRain, quakeMoreText, RAIN_THRESHOLD } from "./alert.js";
 import { tempColor } from "./temp-color.js";
 
 const DATA_POLL_MS = 60_000; // re-reads the prefetched JSON, not the sources
@@ -144,13 +144,13 @@ function renderQuake(shown) {
   text("quakeTitle", quake.title);
   text("quakeScope", quake.scope);
   text("quakeLevel", quake.level);
-  text("quakeStation", quake.intensity || "報告未列出");
+  text("quakeStation", quake.intensity || (quake.source === "ncdr" ? "來源未提供" : "報告未列出"));
   text("quakeCounty", quake.countyIntensity || "--");
   text("quakeTime", `${fmtDay.format(at)} ${fmtTime.format(at)}`);
   text("quakeMagnitude", quake.magnitude);
   text("quakeDepth", quake.depthKm ? `${quake.depthKm} 公里` : "--");
   text("quakeLocation", quake.location || "--");
-  text("quakeMore", shown.length > 1 ? `2 小時內另有 ${shown.length - 1} 起達警報標準的地震` : "");
+  text("quakeMore", quakeMoreText(shown));
   text("quakeUntil", `${fmtTime.format(until)} 自動關閉`);
 
   showQuakeImage(quake.imageUrl);

@@ -3,7 +3,7 @@
 // from there. A second trigger looks for earthquakes every few minutes, as an hour
 // would be too late for those. See wrangler.jsonc and the README for deployment.
 import { collect } from "../scripts/collect.mjs";
-import { getCameraSnapshot, getQuakes, QUAKE_CRON } from "../scripts/sources.mjs";
+import { checkBackups, getCameraSnapshot, getQuakes, QUAKE_CRON } from "../scripts/sources.mjs";
 
 // Data older than this means a cron run was missed (or none has happened yet).
 const OVERDUE_MS = 90 * 60_000;
@@ -42,8 +42,20 @@ async function refresh(env) {
 
 // On failure the stored result stays; its checkedAt tells the page how old it is.
 async function checkQuakes(env) {
-  const next = await getQuakes(await env.DATA.get(QUAKES, "json"));
+  const previous = await env.DATA.get(QUAKES, "json");
+  const next = await getQuakes(previous);
+  if (previous?.backups) next.backups = previous.backups;
   await env.DATA.put(QUAKES, JSON.stringify(next));
+  // Only after the quake result is stored; a backup failure must not touch it.
+  try {
+    const backups = await checkBackups(previous);
+    if (backups && backups !== next.backups) {
+      next.backups = backups;
+      await env.DATA.put(QUAKES, JSON.stringify(next));
+    }
+  } catch (error) {
+    console.warn(`[quake] backups: ${error.message}`);
+  }
 }
 
 export default {
