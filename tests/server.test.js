@@ -281,7 +281,9 @@ test("evaluateAlert applies the 3 h / 5 h rain windows and warning priority", ()
   assert.equal(level([[-1, 2, 10], [2, 5, 90]]), "red"); // starts inside 3 h
   assert.equal(level([[0, 3, 10], [3, 6, 90]]), "yellow");
   assert.equal(level([[0, 3, 10], [3, 5, 10], [5, 8, 90]]), "normal");
-  assert.equal(level([[0, 3, 80], [3, 6, 80]]), "normal"); // 超過 80%, not 80% itself
+  assert.equal(level([[0, 3, 60], [3, 6, 60]]), "normal");
+  assert.equal(level([[0, 3, 60], [3, 6, 70]]), "yellow"); // 70% itself counts
+  assert.equal(level([[0, 3, 70], [3, 6, 60]]), "red");
   assert.equal(level([[-3, 0, 90], [0, 6, 10]]), "normal"); // past slot
   assert.equal(level([[-9, 2, 10]]), "unknown"); // forecast runs out
   assert.equal(level([[0, 2, 10], [4, 6, 10]]), "unknown"); // hole in the forecast
