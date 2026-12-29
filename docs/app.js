@@ -136,7 +136,7 @@ function renderWeather(weather) {
   renderTemp("todayHigh", today.highC);
   renderTemp("currentTemp", current.temperatureC);
   text("todayPop", withUnit(today.rainProbabilityPercent, "%"));
-  text("currentAt", withUnit(current.apparentTemperatureC, "°"));
+  renderTemp("currentAt", current.apparentTemperatureC);
   text("currentRh", withUnit(current.humidityPercent, "%"));
   text("currentRain", withUnit(current.hourlyRainMm, " mm"));
   text("weatherObserved", weather?.observedAt ? `觀測 ${weather.observedAt}` : "無資料");
