@@ -700,6 +700,33 @@ test("NCDR feed and CAP parsers read the county intensity and picture", () => {
   assert.throws(() => parseNcdrCap("<alert></alert>"), /格式改變/);
 });
 
+test("scweb and NCDR parsers still give intensities when depth and place are missing", () => {
+  const scweb = parseScwebReport(`
+    <span class="title">芮氏規模：</span>
+    <div class="text">4.1</div>
+    <a href="javascript:" class="eqResultLevelOpen">桃園市地區最大震度 4 級</a>
+    <ul><li>中壢 4 級</li></ul>
+  `, SCWEB_083_ID);
+  assert.equal(scweb.magnitude, "4.1");
+  assert.equal(scweb.intensity, "4級");
+  assert.equal(scweb.countyIntensity, "4級");
+  assert.equal(scweb.depthKm, null);
+  assert.equal(scweb.location, null);
+
+  const cap = parseNcdrCap(`<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <info>
+      <parameter><valueName>EventOriginTime</valueName><value>2026-12-21T17:23:37+08:00</value></parameter>
+      <parameter><valueName>EventMagnitudeDescription</valueName><value>芮氏規模4.1</value></parameter>
+      <parameter><valueName>LocalMaxIntensity</valueName><value>4級;"桃園市";Taiwan_Geocode_103;68000;;;"CAP-EQ:1.0"</value></parameter>
+    </info>
+  </alert>`);
+  assert.equal(cap.magnitude, "4.1");
+  assert.equal(cap.countyIntensity, "4級");
+  assert.equal(cap.depthKm, null);
+  assert.equal(cap.location, null);
+  assert.equal(cap.imageUrl, null);
+});
+
 const QUAKE_ORIGIN = Date.parse("2026-12-21T09:23:37Z");
 const QUAKE_NOW = QUAKE_ORIGIN + 6 * 60_000;
 const QUAKE_083 = "/V8/C/E/EQ/EQ115083-1221-172337.html";
@@ -835,6 +862,40 @@ test("NCDR does not remove a stored quake when it has no station intensity", asy
   assert.equal(result.items[0].until, until);
 });
 
+test("NCDR does not replace a stored cwa quake with station intensity", async (t) => {
+  const id = new Date(QUAKE_ORIGIN).toISOString();
+  const stored = {
+    id,
+    originAt: id,
+    until: new Date(QUAKE_NOW + 3600_000).toISOString(),
+    title: "第 083 號顯著有感地震報告",
+    scope: "中壢震度",
+    level: "4級",
+    intensity: "4級",
+    countyIntensity: "4級",
+    magnitude: "4.1",
+    depthKm: "14.9",
+    location: "花蓮縣近海",
+    imageUrl: "https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png",
+    source: "cwa",
+  };
+  const previous = {
+    items: [stored],
+    checkedAt: "2026-12-21T08:00:00.000Z",
+  };
+  mockFetch(t, (url) => {
+    if (url === CWA_QUAKE_LIST_URL || url === SCWEB_HOME_URL)
+      return new Response("", { status: 403 });
+    if (url === NCDR_FEED_URL) return new Response(NCDR_FEED_XML);
+    if (url === NCDR_CAP_URL) return new Response(ncdrCap("4級"));
+    return new Response("", { status: 500 });
+  });
+
+  const result = await getQuakes(previous, QUAKE_NOW);
+  assert.equal(result.items.length, 1);
+  assert.deepEqual(result.items[0], stored);
+});
+
 test("getQuakes keeps unexpired stored quakes when all sources fail", async (t) => {
   const activeId = "2026-12-21T09:23:37.000Z";
   const expiredId = "2026-12-21T07:00:00.000Z";
@@ -893,10 +954,23 @@ test("a stored quake keeps its until when a different source reads it again", as
 
   stage = "ncdr";
   const viaNcdr = await getQuakes(viaScweb, QUAKE_NOW);
-  assert.equal(viaNcdr.items[0].source, "ncdr");
-  assert.equal(viaNcdr.items[0].intensity, null);
-  assert.equal(viaNcdr.items[0].countyIntensity, "4級");
-  assert.equal(viaNcdr.items[0].until, until);
+  assert.deepEqual(viaNcdr.items[0], viaScweb.items[0]);
+
+  const ncdrPrevious = {
+    items: [{
+      ...viaScweb.items[0],
+      source: "ncdr",
+      intensity: null,
+      scope: "桃園市最大震度",
+      level: "3級",
+      countyIntensity: "3級",
+    }],
+    checkedAt: viaScweb.checkedAt,
+  };
+  const updated = await getQuakes(ncdrPrevious, QUAKE_NOW);
+  assert.equal(updated.items[0].source, "ncdr");
+  assert.equal(updated.items[0].countyIntensity, "4級");
+  assert.equal(updated.items[0].until, until);
 });
 
 test("checkBackups waits 55 minutes before trying again", async (t) => {
@@ -907,7 +981,7 @@ test("checkBackups waits 55 minutes before trying again", async (t) => {
     ncdr: "2026-12-20T01:00:00.000Z",
   };
   const calls = mockFetch(t, () => new Response("", { status: 503 }));
-  const notDue = await checkBackups({ backups: old }, now);
+  const notDue = await checkBackups(old, now);
   assert.equal(notDue, old);
   assert.equal(calls.length, 0);
 });
@@ -928,7 +1002,7 @@ test("checkBackups records triedAt and keeps the last success time after failure
     return new Response("", { status: 500 });
   });
 
-  const failed = await checkBackups({ backups: old }, now);
+  const failed = await checkBackups(old, now);
   assert.deepEqual(failed, {
     triedAt: new Date(now).toISOString(),
     scweb: old.scweb,
@@ -937,7 +1011,7 @@ test("checkBackups records triedAt and keeps the last success time after failure
 
   clearFetchCache();
   mode = "mixed";
-  const mixed = await checkBackups({ backups: old }, now);
+  const mixed = await checkBackups(old, now);
   assert.deepEqual(mixed, {
     triedAt: new Date(now).toISOString(),
     scweb: old.scweb,
@@ -946,10 +1020,90 @@ test("checkBackups records triedAt and keeps the last success time after failure
 
   clearFetchCache();
   mode = "ok";
-  const bothOk = await checkBackups({ backups: old }, now);
+  const bothOk = await checkBackups(old, now);
   assert.deepEqual(bothOk, {
     triedAt: new Date(now).toISOString(),
     scweb: new Date(now).toISOString(),
     ncdr: new Date(now).toISOString(),
   });
+});
+
+function fakeKv(initial = {}) {
+  const kv = {
+    store: new Map(Object.entries(initial)),
+    puts: [],
+    failPutKey: null,
+    failGetKey: null,
+    async get(key, type) {
+      if (key === kv.failGetKey) throw new Error(`read ${key} failed`);
+      const value = kv.store.get(key);
+      if (value == null) return null;
+      return type === "json" ? JSON.parse(value) : value;
+    },
+    async put(key, value) {
+      kv.puts.push(key);
+      if (key === kv.failPutKey) throw new Error(`write ${key} failed`);
+      kv.store.set(key, value);
+    },
+    async getWithMetadata(key) {
+      return { value: kv.store.get(key) ?? null, metadata: null };
+    },
+  };
+  return kv;
+}
+
+test("checkQuakes writes each KV key once and isolates backup health failures", async (t) => {
+  clearFetchCache();
+  let now = Date.parse("2026-12-21T09:30:00Z");
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(console, "error", () => {});
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const link = String(url);
+    if (link === CWA_QUAKE_LIST_URL) return new Response(`<a href="${QUAKE_083}">`);
+    if (link.endsWith(QUAKE_083)) return new Response(quakePage([["中壢", "2級"]]));
+    if (link === SCWEB_HOME_URL) return new Response(scwebList([SCWEB_083_ID]));
+    if (link === NCDR_FEED_URL) return new Response(`<feed xmlns="http://www.w3.org/2005/Atom"></feed>`);
+    return new Response("", { status: 500 });
+  });
+
+  const kv = fakeKv();
+  const env = { DATA: kv };
+  await worker.default.scheduled({ cron: QUAKE_CRON }, env);
+  assert.deepEqual(kv.puts, ["quakes.json", "quake-backups.json"]);
+  const storedQuakes = JSON.parse(kv.store.get("quakes.json"));
+  assert.ok(!("backups" in storedQuakes));
+  assert.equal(storedQuakes.items[0].source, "cwa");
+  const health = {
+    triedAt: new Date(now).toISOString(),
+    scweb: new Date(now).toISOString(),
+    ncdr: new Date(now).toISOString(),
+  };
+  assert.deepEqual(JSON.parse(kv.store.get("quake-backups.json")), health);
+
+  const response = await worker.default.fetch(
+    new Request("https://example.test/data/quake-backups.json"), env, {},
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), health);
+  const missing = await worker.default.fetch(
+    new Request("https://example.test/data/quake-backups.json"), { DATA: fakeKv() }, {},
+  );
+  assert.equal(missing.status, 404);
+
+  kv.puts.length = 0;
+  now += 5 * 60_000;
+  await worker.default.scheduled({ cron: QUAKE_CRON }, env);
+  assert.deepEqual(kv.puts, ["quakes.json"]);
+
+  kv.puts.length = 0;
+  kv.failPutKey = "quake-backups.json";
+  now += 56 * 60_000;
+  await assert.doesNotReject(worker.default.scheduled({ cron: QUAKE_CRON }, env));
+  assert.deepEqual(kv.puts, ["quakes.json", "quake-backups.json"]);
+
+  const readFailKv = fakeKv();
+  readFailKv.failGetKey = "quake-backups.json";
+  await assert.doesNotReject(worker.default.scheduled({ cron: QUAKE_CRON }, { DATA: readFailKv }));
+  assert.deepEqual(readFailKv.puts, ["quakes.json"]);
 });

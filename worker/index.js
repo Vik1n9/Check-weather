@@ -10,6 +10,7 @@ const OVERDUE_MS = 90 * 60_000;
 
 const CAMERA = "camera.jpg";
 const QUAKES = "quakes.json";
+const QUAKE_BACKUPS = "quake-backups.json";
 
 // Stores one still of the station camera per run. Returns its time, or null when
 // the camera was out of reach; the page then loads the camera directly instead.
@@ -44,15 +45,12 @@ async function refresh(env) {
 async function checkQuakes(env) {
   const previous = await env.DATA.get(QUAKES, "json");
   const next = await getQuakes(previous);
-  if (previous?.backups) next.backups = previous.backups;
   await env.DATA.put(QUAKES, JSON.stringify(next));
-  // Only after the quake result is stored; a backup failure must not touch it.
+  // A separate key keeps this to one write per key; backup failures stay isolated.
   try {
-    const backups = await checkBackups(previous);
-    if (backups && backups !== next.backups) {
-      next.backups = backups;
-      await env.DATA.put(QUAKES, JSON.stringify(next));
-    }
+    const old = await env.DATA.get(QUAKE_BACKUPS, "json");
+    const backups = await checkBackups(old);
+    if (backups !== old) await env.DATA.put(QUAKE_BACKUPS, JSON.stringify(backups));
   } catch (error) {
     console.warn(`[quake] backups: ${error.message}`);
   }
@@ -73,7 +71,7 @@ export default {
         headers: { "Content-Type": metadata?.type ?? "image/jpeg", "Cache-Control": "no-store" },
       });
     }
-    if (file !== "summary.json" && file !== "water-history.json" && file !== QUAKES) {
+    if (file !== "summary.json" && file !== "water-history.json" && file !== QUAKES && file !== QUAKE_BACKUPS) {
       // Notably radar.png: the committed copy is old and must not pass for current.
       return new Response("Not found", { status: 404 });
     }
@@ -81,7 +79,7 @@ export default {
     if (file === "summary.json" && !(Date.now() - metadata?.at < OVERDUE_MS)) {
       ctx.waitUntil(refresh(env));
     }
-    if (value == null && file === QUAKES) return new Response("Not found", { status: 404 });
+    if (value == null && (file === QUAKES || file === QUAKE_BACKUPS)) return new Response("Not found", { status: 404 });
     if (value == null) return env.ASSETS.fetch(request);
     return new Response(value, {
       headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },

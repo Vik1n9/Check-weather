@@ -535,8 +535,8 @@ export function parseScwebReport(html, scwebId = "", station = QUAKE_STATION, co
   const magnitude = fields["芮氏規模"]?.match(/[\d.]+/)?.[0] ?? null;
   const depthKm = fields["地震深度"]?.match(/[\d.]+/)?.[0] ?? null;
   const location = fields["相對位置"]?.match(/[（(]位於([^）)]+)[）)]/)?.[1]?.trim() ?? null;
-  if (!magnitude || !depthKm || !location || !page.includes("地區最大震度") || !page.includes("eqResultLevelOpen"))
-    throw new Error("地震報告格式改變，讀不到規模、深度或震度");
+  if (!magnitude || !page.includes("地區最大震度") || !page.includes("eqResultLevelOpen"))
+    throw new Error("地震報告格式改變，讀不到規模或震度");
 
   const level = "(\\d(?:\\s*[弱強])?\\s*級?)";
   const countyRaw = page.match(new RegExp(`${county}地區最大震度\\s*${level}`))?.[1];
@@ -600,7 +600,7 @@ export function parseNcdrCap(xml, county = TARGET_COUNTY) {
   const magnitude = params.EventMagnitudeDescription?.match(/[\d.]+/)?.[0] ?? null;
   const depthKm = params.EventDepth?.match(/[\d.]+/)?.[0] ?? null;
   const location = params.EventLocationName ?? null;
-  if (!Number.isFinite(originMs) || !magnitude || !depthKm || !location || !localMax.length)
+  if (!Number.isFinite(originMs) || !magnitude || !localMax.length)
     throw new Error("NCDR 地震報告格式改變");
 
   const levels = [];
@@ -756,10 +756,13 @@ export async function getQuakes(previous, now = Date.now()) {
         try {
           const cap = parseNcdrCap(await fetchNcdr(entry.url));
           if (resolved.has(cap.id)) continue;
+          const stored = items.get(cap.id);
+          // Keep a richer cwa/scweb reading; NCDR only updates its own quakes.
+          if (stored && stored.source !== "ncdr") continue;
           const trigger = quakeTrigger(cap);
           // No station intensity: NCDR can add or keep a quake, never remove one.
           if (!trigger) continue;
-          const until = items.get(cap.id)?.until ?? new Date(now + QUAKE_ALERT_MS).toISOString();
+          const until = stored?.until ?? new Date(now + QUAKE_ALERT_MS).toISOString();
           items.set(cap.id, { ...entry, ...cap, ...trigger, until, source: "ncdr" });
           resolved.add(cap.id);
         } catch (error) {
@@ -778,10 +781,10 @@ export async function getQuakes(previous, now = Date.now()) {
   };
 }
 
-// Weekly-ish health check for the two backups, so a broken one is noticed even
+// Hourly health check for the two backups, so a broken one is noticed even
 // when the main source works. Success times stay at the last successful read.
 export async function checkBackups(previous, now = Date.now()) {
-  const old = previous?.backups;
+  const old = previous;
   const at = typeof now === "number" ? now : now.getTime();
   if (old?.triedAt && at - Date.parse(old.triedAt) <= BACKUP_CHECK_MS) return old;
   const triedAt = new Date(at).toISOString();
