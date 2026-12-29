@@ -120,6 +120,26 @@ h1 { font-size: 0.42rem; line-height: 1.2; white-space: nowrap; }
 .brand p { margin-top: 0.04rem; font-size: 0.22rem; color: var(--on-bg-muted); white-space: nowrap; }
 .brand p.stale { font-weight: 700; color: var(--on-bg); }
 
+/* DEMO-ONLY start: the button that opens the test page, right of the title */
+.brand { position: relative; }
+.demo-link {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0.01rem 0.02rem;
+  border: 0.015rem solid #17211c;
+  border-radius: 0.06rem;
+  font-size: 0.2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #17211c;
+  background: #fff;
+  text-decoration: none;
+}
+.demo-link:hover { background: #eef3ee; }
+.demo-link:focus-visible { outline: 0.04rem solid #1d6fa3; outline-offset: 0.03rem; }
+/* DEMO-ONLY end */
+
 .alert { display: flex; align-items: center; justify-content: center; gap: 0.24rem; min-width: 0; }
 .alert > div { min-width: 0; }
 .alert strong { display: block; font-size: 0.46rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

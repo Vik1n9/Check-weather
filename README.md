@@ -53,7 +53,7 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
   報告未列出中壢（無感或測站故障）時，只看全市最大震度。
   這是震後報告，不是地震預警。只有 Cloudflare 版支援，GitHub Pages 版會顯示「地震偵測中斷」。
 - 門檻與時數在 `docs/alert.js`，警報分級在 `scripts/sources.mjs` 的 `parseWarnings`。
-- 正式看板沒有測試或預覽控制；各種警報狀態請見下方「測試頁面（DEMO／DEBUG）」。
+- 各種警報狀態可用標題旁的「測試」按鈕檢查，見下方「測試頁面（DEMO／DEBUG）」。
 
 ## 資料內容
 
@@ -103,13 +103,8 @@ GitHub Pages（main /docs）→ 顯示靜態頁面（讀 ./data/summary.json）
 - `scripts/prefetch.mjs` — 預抓腳本（唯一寫入 `docs/data/` 的程式）
 - `worker/index.js`、`wrangler.jsonc` — Cloudflare Worker 與其設定
 - `.github/workflows/prefetch.yml` — 定時排程與部署
-- `server.js` — **僅供本地開發**的靜態伺服器（可用 `SITE_DIR` 指定資料夾）
-- `demo/scenarios.js` — 測試用分類選項與模擬資料（純 JavaScript，可在 Node.js 執行）
-- `demo/demo.js` — 測試頁面的控制面板與瀏覽器端資料攔截
-- `demo/demo.css` — 測試頁面的橫幅、面板與按鈕樣式
-- `scripts/build-demo.mjs` — 將正式檔案與測試檔案建置到 `out/demo/`
-- `wrangler.demo.jsonc` — 測試站台獨立的 Cloudflare 設定（選用部署）
-- `tests/demo.test.js` — 測試頁面的模擬資料與設定測試
+- `server.js` — **僅供本地開發**的靜態伺服器
+- `docs/demo/`、`scripts/build-demo.mjs`、`tests/demo.test.js` — 測試頁面（暫時，見「測試頁面」一章）
 
 ## GitHub Pages 設定（一次性）
 
@@ -135,54 +130,40 @@ npm test                          # 解析邏輯單元測試
 
 ## 測試頁面（DEMO／DEBUG）
 
-用來在不影響正式看板的情況下，以模擬資料檢查各種警報狀態與版面，避免測試時誤報或誤操作。
-測試頁面共用正式版的 `index.html`、`app.js`、`alert.js`、`temp-color.js` 與 `styles.css`，
-只額外加入模擬資料與控制面板；正式站台沒有任何測試控制，也不會載入測試檔案。
+正式看板標題旁有一個「測試」按鈕，按下後進入獨立的測試頁面 `/demo/`，用模擬資料檢查各種警報狀態。
+**這是暫時的功能：正式版運行正常後就會移除**，步驟見下方「移除測試按鈕」。
 
-```bash
-npm run demo
-```
+- 網址：https://dashboard.voriens.dev/demo/ ；本機為 `npm start` 後開啟 http://localhost:4173/demo/ 。
+- 假警報只會出現在測試頁面。正式看板只有一個連結，沒有任何模擬功能，按鈕也不會改變正式資料。
+- 測試頁面使用正式版的畫面與判斷程式（`app.js`、`alert.js`、`styles.css`），只把資料換成瀏覽器內的模擬值。
+  資料抓取與特報解析（`scripts/sources.mjs`）不在測試範圍內。
+- 頁面頂端固定顯示「測試頁面・非實際警報」。閒置 10 分鐘會自動返回正式看板，避免電視停在假警報。
 
-建置到 `out/demo/` 後開啟 <http://localhost:4174>。頁面頂端固定顯示「測試頁面・模擬資料，非實際警報」，
-可切換五個分類：
+| 分類 | 可測狀態 |
+|---|---|
+| 降雨 | 無雨、5 小時內、3 小時內、預報不足 |
+| 水位 | 正常、黃色警戒、紅色警戒、讀值過舊、無資料 |
+| 地震 | 無、中壢 2 級、桃園 3 級、中壢 5 弱、連續 2 起 |
+| 特報 | 無、大雨、豪雨、大雷雨、陸上強風、颱風、多項同時 |
+| 系統 | 正常、資料過舊、地震偵測中斷 |
 
-- **降雨**：無雨、5 小時內、3 小時內、預報不足
-- **水位**：正常、黃色警戒、紅色警戒、讀值過舊、無資料
-- **地震**：無、中壢 2 級、桃園 3 級、中壢 5 弱、連續 2 起
-- **特報**：無、大雨、豪雨、大雷雨、陸上強風、颱風、多項同時
-- **系統**：正常、資料過舊、地震偵測中斷
+各分類可同時選擇，並記在網址中，例如 `/demo/?rain=red&water=yellow`。地震按「關閉」後，再點同一選項會重新跳出。
 
-選擇會同步記在網址，例如 `?rain=red&water=yellow`；重新整理後仍保留。地震選項會重新開始計時，
-按「關閉」後再選地震可再次跳出。所有資料都是瀏覽器內產生的模擬資料，不會連線讀取正式資料。
+`docs/demo/index.html` 由 `docs/index.html` 產生。修改 `docs/index.html` 後須執行 `npm run demo:build`，否則測試不會通過。
 
-選用部署（使用獨立名稱的靜態站台，無法讀寫正式資料）：
+### 移除測試按鈕（預定）
 
-```bash
-npm run demo:build && npx wrangler deploy -c wrangler.demo.jsonc
-```
+**移除條件**：正式看板運行正常，且上表五個分類都已在正式網站的測試頁面確認過。
 
-### 移除測試頁面（預定）
+1. 刪除測試專用檔案：`git rm -r docs/demo scripts/build-demo.mjs tests/demo.test.js`
+2. 刪除共用檔案中的測試內容。`git grep -n DEMO-ONLY` 會列出程式中的位置：
+   - `docs/index.html`：標有 `DEMO-ONLY` 的「測試」按鈕一行。
+   - `docs/styles.css`：`DEMO-ONLY start` 到 `DEMO-ONLY end` 之間的內容。
+   - `docs/app.js`：最後的 `DEMO-ONLY` 註解與 `export { load };`。
+   - `package.json`：`demo:build` 指令。
+   - `server.js`：檔案開頭關於測試頁面的說明。
+   - `README.md`：本章、「警示規則」中提到「測試」按鈕的一行、「架構」中的測試頁面一行。
+3. 確認已清乾淨：`npm test` 全部通過，且 `git grep -nE "DEMO-ONLY|demo-link|build-demo|/demo/"` 沒有任何輸出。
+4. commit 後 push 到 GitHub 的 `main`，即自動部署。看板約 5 分鐘內自動重新載入，按鈕隨之消失。
 
-測試頁面是**暫時的**：正式版部署上線並測試正常後，就會移除「測試」按鈕與整個測試頁面。
-測試程式刻意與正式版分開，因此移除時不影響警報判斷、資料抓取與正式看板的畫面。
-
-**移除條件**：正式看板 https://dashboard.voriens.dev/ 部署後運作正常，且上列五個分類都已測試過。
-
-**移除步驟**
-
-1. 若曾部署測試站台，先刪除它。這一步要在刪除設定檔之前做：
-   `npx wrangler delete -c wrangler.demo.jsonc`（只會刪除 `check-weather-demo`，不是正式的 `check-weather`）。
-2. 刪除測試專用檔案：
-   `git rm -r demo scripts/build-demo.mjs tests/demo.test.js wrangler.demo.jsonc`，並刪除本機的 `out/`。
-3. 還原共用檔案中的測試專用內容。程式碼內以 `DEMO-ONLY` 標示，可用 `git grep -n DEMO-ONLY` 找出：
-   - `docs/app.js`：刪除最後的 `DEMO-ONLY` 註解與 `export { load };`。
-   - `server.js`：`publicDir` 改回 `path.join(__dirname, "docs")`，並刪除檔案開頭的 `SITE_DIR` 說明。
-   - `package.json`：刪除 `demo:build` 與 `demo` 兩個指令。
-   - `.gitignore`：刪除 `out/`。
-   - `README.md`：刪除本章、「警示規則」中指向本章的一行，以及「架構」中的測試檔案與 `SITE_DIR` 說明。
-4. 確認已清乾淨：`npm test` 全部通過，且
-   `git grep -nE "DEMO-ONLY|SITE_DIR|demoPanel|build-demo|wrangler\.demo"` 沒有任何輸出。
-5. commit 後 push 到 GitHub 的 `main`，即自動部署。看板約 5 分鐘內會自動重新載入一次。
-
-舊的 `?alert=` 預覽網址不需要恢復：它會讓正式看板顯示假警報，已在加入測試頁面時移除。
-日後若要再次測試，可從 git 歷史取回 `demo/`。
+移除不影響警報判斷、資料抓取與看板的其他畫面。日後若要再測試，可從 git 歷史取回。

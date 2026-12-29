@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <base href="../">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>【測試】農工中心氣象與水位</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./demo/demo.css">
+  </head>
+  <body data-level="unknown">
+    <main class="stage">
+      <header class="topbar">
+        <div class="brand">
+          <h1>農工中心氣象與水位</h1>
+          <p id="status">載入中…</p>
+        </div>
+        <div class="alert" id="alert" role="status">
+          <svg class="alert-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3 22.5 21h-21L12 3Z" /><path d="M12 10v5M12 17.6v.4" />
+          </svg>
+          <div>
+            <strong id="alertTitle">--</strong>
+            <span id="alertDetail"></span>
+          </div>
+        </div>
+        <div class="clock"><strong id="clockTime">--:--</strong><span id="clockDate">--</span></div>
+      </header>
+
+      <section class="card weather">
+        <div class="card-head">
+          <h2>農工中心氣象</h2>
+          <span id="weatherObserved">--</span>
+        </div>
+        <div class="temps">
+          <div><span>今日最低</span><strong id="todayLow">--</strong></div>
+          <div><span>今日最高</span><strong id="todayHigh">--</strong></div>
+          <div><span>目前溫度</span><strong id="currentTemp">--</strong></div>
+        </div>
+        <dl class="tiles">
+          <div id="rain3Tile"><dt>3 小時內降雨</dt><dd id="rain3h">--</dd></div>
+          <div id="rain5Tile"><dt>5 小時內降雨</dt><dd id="rain5h">--</dd></div>
+          <div><dt>今日降雨機率</dt><dd id="todayPop">--</dd></div>
+          <div><dt>時雨量</dt><dd id="currentRain">--</dd></div>
+          <div><dt>體感</dt><dd id="currentAt">--</dd></div>
+          <div><dt>濕度</dt><dd id="currentRh">--</dd></div>
+        </dl>
+      </section>
+
+      <section class="card imagery">
+        <figure>
+          <figcaption>衛星雲圖</figcaption>
+          <div class="shot"><img id="satelliteImage" alt="臺灣區域紅外線衛星雲圖"></div>
+        </figure>
+        <figure>
+          <figcaption>雷達回波</figcaption>
+          <div class="shot"><img id="radarImage" alt="臺灣鄰近區域雷達回波圖"></div>
+        </figure>
+      </section>
+
+      <section class="card water">
+        <div class="card-head">
+          <h2>新街溪水位<small id="waterStation">新街橋</small></h2>
+          <span id="waterObserved">--</span>
+        </div>
+        <div class="water-body">
+          <div class="water-side">
+            <strong class="level"><span id="waterLevel">--</span><small>m</small></strong>
+            <span class="badge" id="waterBadge" data-state="unknown">--</span>
+            <p id="waterMargin"></p>
+            <div class="shot camera">
+              <img id="waterShot" alt="新街橋測站影像">
+              <span id="waterShotFallback" hidden>測站影像暫時無法載入</span>
+              <small id="waterShotTime"></small>
+            </div>
+          </div>
+          <div id="waterChart" class="water-chart"></div>
+        </div>
+      </section>
+
+      <section class="card trend">
+        <div class="card-head">
+          <h2>累積水位圖<small id="trendRange">--</small></h2>
+          <span id="trendStats">--</span>
+        </div>
+        <div id="trendChart" class="trend-chart"></div>
+      </section>
+
+      <section class="quake" id="quake" role="alertdialog" aria-labelledby="quakeTitle" hidden>
+        <div class="quake-map">
+          <img id="quakeImage" alt="中央氣象署地震報告圖">
+          <p id="quakeFallback" hidden>地震報告圖暫時無法載入，自動重試中</p>
+        </div>
+        <div class="quake-side">
+          <h2 id="quakeTitle">--</h2>
+          <p class="quake-local"><span id="quakeScope">--</span><strong id="quakeLevel">--</strong></p>
+          <dl>
+            <div><dt>發生時間</dt><dd id="quakeTime">--</dd></div>
+            <div><dt>中壢</dt><dd id="quakeStation">--</dd></div>
+            <div><dt>全市最大</dt><dd id="quakeCounty">--</dd></div>
+            <div><dt>規模</dt><dd id="quakeMagnitude">--</dd></div>
+            <div><dt>深度</dt><dd id="quakeDepth">--</dd></div>
+            <div><dt>位置</dt><dd id="quakeLocation">--</dd></div>
+          </dl>
+          <p id="quakeMore"></p>
+          <button id="quakeClose" type="button">關閉</button>
+          <p class="quake-until" id="quakeUntil"></p>
+        </div>
+      </section>
+    </main>
+    <script>
+      // Recovery for the unattended TV: app.js cannot reload the page if it never
+      // started, e.g. when a deployment was still spreading and a file was missing.
+      // Checks the site first, so an outage does not end on a browser error page.
+      const recovery = setInterval(async () => {
+        if (window.dashboardStarted) return clearInterval(recovery);
+        const page = await fetch(location.href, { cache: "no-store" }).catch(() => null);
+        if (page?.ok) location.reload();
+      }, 30_000);
+    </script>
+    <script src="./demo/demo.js" type="module"></script>
+    <script src="./app.js" type="module"></script>
+  </body>
+</html>

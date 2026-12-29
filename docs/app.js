@@ -450,5 +450,5 @@ setInterval(reloadIfUpdated, CODE_POLL_MS);
 window.dashboardStarted = true; // stops the recovery timer in index.html
 setInterval(tick, TICK_MS);
 
-// DEMO-ONLY: the demo site calls this to show new simulated data immediately.
+// DEMO-ONLY: the test page (demo/) calls this to show new simulated data immediately.
 export { load };

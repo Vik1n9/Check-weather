@@ -8,7 +8,6 @@
     "dev": "node server.js",
     "prefetch": "node scripts/prefetch.mjs",
     "demo:build": "node scripts/build-demo.mjs",
-    "demo": "node scripts/build-demo.mjs && SITE_DIR=out/demo PORT=4174 node server.js",
     "test": "node --test"
   }
 }

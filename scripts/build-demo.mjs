@@ -1,56 +1,30 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+// Writes docs/demo/index.html, the test page, from docs/index.html, so both always
+// have the same markup. Run `npm run demo:build` after a change to docs/index.html;
+// a test fails if that was forgotten.
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const docsDir = path.join(root, "docs");
-const demoDir = path.join(root, "demo");
-const outDir = path.join(root, "out", "demo");
+const docs = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "docs");
 
-function replaceOnce(html, search, replacement) {
-  const at = html.indexOf(search);
-  if (at < 0 || at !== html.lastIndexOf(search))
-    throw new Error(`build-demo: expected exactly one "${search}" in docs/index.html`);
-  return html.slice(0, at) + replacement + html.slice(at + search.length);
-}
+// Each place must be found exactly once: a page without the demo files would show
+// real data under the test address.
+const CHANGES = [
+  // Every relative address, the data included, then resolves as on the dashboard.
+  ['<meta charset="utf-8">', '<meta charset="utf-8">\n    <base href="../">\n    <meta name="robots" content="noindex, nofollow">'],
+  ["<title>農工中心氣象與水位</title>", "<title>【測試】農工中心氣象與水位</title>"],
+  ['<link rel="stylesheet" href="./styles.css">', '<link rel="stylesheet" href="./styles.css">\n    <link rel="stylesheet" href="./demo/demo.css">'],
+  ['\n          <a class="demo-link" href="./demo/">測試</a><!-- DEMO-ONLY -->', ""],
+  ['<script src="./app.js" type="module"></script>', '<script src="./demo/demo.js" type="module"></script>\n    <script src="./app.js" type="module"></script>'],
+];
 
 export function buildDemoHtml(html) {
-  let page = replaceOnce(
-    html,
-    "<title>農工中心氣象與水位</title>",
-    "<title>【測試】農工中心氣象與水位</title>",
-  );
-  page = replaceOnce(
-    page,
-    '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<meta name="viewport" content="width=device-width, initial-scale=1">\n    <meta name="robots" content="noindex, nofollow">',
-  );
-  page = replaceOnce(
-    page,
-    '<link rel="stylesheet" href="./styles.css">',
-    '<link rel="stylesheet" href="./styles.css">\n    <link rel="stylesheet" href="./demo.css">',
-  );
-  page = replaceOnce(
-    page,
-    '<script src="./app.js" type="module"></script>',
-    '<script src="./demo.js" type="module"></script>\n    <script src="./app.js" type="module"></script>',
-  );
-  return page;
-}
-
-export async function buildDemo() {
-  await rm(outDir, { recursive: true, force: true });
-  await mkdir(outDir, { recursive: true });
-  const docsFiles = ["app.js", "alert.js", "temp-color.js", "styles.css"];
-  const demoFiles = ["scenarios.js", "demo.js", "demo.css"];
-  for (const file of docsFiles) await cp(path.join(docsDir, file), path.join(outDir, file));
-  for (const file of demoFiles) await cp(path.join(demoDir, file), path.join(outDir, file));
-  const html = await readFile(path.join(docsDir, "index.html"), "utf-8");
-  const page = buildDemoHtml(html);
-  await writeFile(path.join(outDir, "index.html"), page);
-  console.log(`Built ${path.relative(root, outDir)} (${docsFiles.length + demoFiles.length + 1} files)`);
+  return CHANGES.reduce((page, [from, to]) => {
+    if (page.split(from).length !== 2) throw new Error(`build-demo: expected exactly one ${from.trim()} in docs/index.html`);
+    return page.replace(from, () => to);
+  }, html);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await buildDemo();
+  await writeFile(path.join(docs, "demo", "index.html"), buildDemoHtml(await readFile(path.join(docs, "index.html"), "utf-8")));
 }
