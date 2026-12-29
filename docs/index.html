@@ -84,6 +84,26 @@
         </div>
         <div id="trendChart" class="trend-chart"></div>
       </section>
+
+      <section class="quake" id="quake" role="alertdialog" aria-labelledby="quakeTitle" hidden>
+        <div class="quake-map">
+          <img id="quakeImage" alt="中央氣象署地震報告圖">
+          <p id="quakeFallback" hidden>地震報告圖暫時無法載入，自動重試中</p>
+        </div>
+        <div class="quake-side">
+          <h2 id="quakeTitle">--</h2>
+          <p class="quake-local">桃園市最大震度<strong id="quakeIntensity">--</strong></p>
+          <dl>
+            <div><dt>發生時間</dt><dd id="quakeTime">--</dd></div>
+            <div><dt>規模</dt><dd id="quakeMagnitude">--</dd></div>
+            <div><dt>深度</dt><dd id="quakeDepth">--</dd></div>
+            <div><dt>位置</dt><dd id="quakeLocation">--</dd></div>
+          </dl>
+          <p id="quakeMore"></p>
+          <button id="quakeClose" type="button">關閉</button>
+          <p class="quake-until" id="quakeUntil"></p>
+        </div>
+      </section>
     </main>
     <script>
       // Recovery for the unattended TV: app.js cannot reload the page if it never

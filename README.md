@@ -29,14 +29,14 @@ msedge --kiosk https://dashboard.voriens.dev/ --edge-kiosk-type=fullscreen
 若程式未能啟動（例如部署期間檔案尚未到齊），每 30 秒自動重試，直到恢復。
 網路或網站中斷時保留最後畫面，恢復後自動接續。版面以 1920×1080 設計並隨視窗等比縮放，
 Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動。
-更新間隔在 `wrangler.jsonc` 的 `crons`；警報最多延遲約 1 小時才會反映。
+更新間隔在 `wrangler.jsonc` 的 `crons`；警報最多延遲約 1 小時才會反映，地震則另外每 5 分鐘檢查一次。
 整點執行時，氣象署該整點的觀測通常尚未上架，因此顯示的多半是前一小時的觀測值。
 
 ### 警示規則
 
 | 底色 | 條件 |
 |---|---|
-| 霓虹漸變 | 中壢區有豪雨以上特報、大雷雨即時訊息、陸上強風特報（任一燈號）、颱風強風告警，或氣象署發布颱風警報 |
+| 霓虹漸變 | 中壢區有豪雨以上特報、大雷雨即時訊息、陸上強風特報（任一燈號）、颱風強風告警，氣象署發布颱風警報，或桃園市最大震度達 2 級的地震 |
 | 紅 | 未來 3 小時內任一預報時段降雨機率 > 80%，或新街溪水位達紅色警戒（2.88 m） |
 | 黃 | 未來 5 小時內任一預報時段降雨機率 > 80%，或新街溪水位達黃色警戒（2.38 m） |
 | 灰 | 降雨預報無法涵蓋未來 5 小時，無法判斷 |
@@ -46,8 +46,11 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
 - 漸變不閃爍：各色 OKLCH 亮度相同，只有色相以 90 秒週期平移；系統關閉動畫時為靜態漸層。
 - 水位警戒值取自官方資料，不寫死在程式中。無水位或讀值超過 3 小時時加註「水位資料不足」，不改底色；
   但已達警戒的舊讀值會持續警示，避免測站在淹水時中斷而誤顯示為正常。
+- **地震**：跳框顯示氣象署地震報告圖，自偵測到起 2 小時後自動關閉，也可按「關閉」、Enter 或 Esc；
+  關閉後背景一併恢復，同一起地震在該螢幕不再跳出。震度門檻是 `scripts/sources.mjs` 的 `QUAKE_MIN_INTENSITY`。
+  這是震後報告，不是地震預警。只有 Cloudflare 版支援，GitHub Pages 版會顯示「地震偵測中斷」。
 - 門檻與時數在 `docs/alert.js`，警報分級在 `scripts/sources.mjs` 的 `parseWarnings`。
-- 網址加 `?alert=normal|yellow|red|severe|unknown|water-yellow|water-red` 可預覽各狀態。
+- 網址加 `?alert=normal|yellow|red|severe|unknown|water-yellow|water-red|quake` 可預覽各狀態。
 
 ## 資料內容
 
@@ -74,7 +77,7 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
 ## 架構
 
 ```
-Cloudflare Cron（每小時整點）→ worker/index.js → 寫入 KV → 回應 /data/*.json
+Cloudflare Cron（每小時整點；地震每 5 分鐘）→ worker/index.js → 寫入 KV → 回應 /data/*.json
 GitHub Actions（每小時／可手動）→ scripts/prefetch.mjs → docs/data/（以下路徑）
   └─ 兩者共用 scripts/collect.mjs
        ├─ 氣象署 .js → 今日最高/最低溫              → docs/data/summary.json

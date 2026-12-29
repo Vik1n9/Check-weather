@@ -1,6 +1,7 @@
 // Decides the dashboard's alert level. Pure functions, shared with the tests.
 //
-//   severe   豪雨以上／大雷雨／陸上強風／颱風警報 in force for the area
+//   severe   豪雨以上／大雷雨／陸上強風／颱風警報 in force for the area,
+//            or an earthquake of 震度 2 or more in 桃園市 (for 2 hours or until closed)
 //   red      rain probability above the threshold within the next 3 hours,
 //            or 新街溪 at or above its 紅色警戒 level
 //   yellow   … within the next 5 hours, or at or above 黃色警戒
@@ -40,11 +41,26 @@ export function evaluateWater(water, now = Date.now()) {
   return { state, level, yellow, red };
 }
 
-export function evaluateAlert(data, now = Date.now()) {
+// Quakes still to be shown: within their display time and not closed by hand.
+export function activeQuakes(quakes, closed = [], now = Date.now()) {
+  return (quakes?.items || []).filter((q) => Date.parse(q.until) > now && !closed.includes(q.id));
+}
+
+const quakeWarning = (q) => ({
+  name: `地震報告（桃園市最大震度 ${q.intensity}）`,
+  area: [`規模 ${q.magnitude}`, q.location].filter(Boolean).join("，"),
+  severe: true,
+});
+
+// `quakes` are the active ones, newest first; only the newest is named.
+export function evaluateAlert(data, now = Date.now(), quakes = []) {
   const slots = data?.weather?.rainSlots;
   const red = maxRainWithin(slots, RED_HOURS, now);
   const yellow = maxRainWithin(slots, YELLOW_HOURS, now);
-  const warnings = (data?.warnings?.items || []).filter((w) => !w.validTo || Date.parse(w.validTo) > now);
+  const warnings = [
+    ...quakes.slice(0, 1).map(quakeWarning),
+    ...(data?.warnings?.items || []).filter((w) => !w.validTo || Date.parse(w.validTo) > now),
+  ];
 
   const rainLevel =
     red.max > RAIN_THRESHOLD ? "red"
