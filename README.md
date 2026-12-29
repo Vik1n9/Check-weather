@@ -6,7 +6,7 @@
 
 | 站台 | 資料更新 | 用途 |
 |---|---|---|
-| **https://dashboard.voriens.dev/**（Cloudflare Workers） | Cron Trigger 每小時整點 | **電視看板** |
+| **https://dashboard.voriens.dev/**（Cloudflare Workers） | Cron Trigger 每小時 30 分 | **電視看板** |
 | [GitHub Pages](https://vik1n9.github.io/Check-weather/) | GitHub Actions，設定每小時，但可能延遲數小時 | 過渡／備用 |
 
 GitHub 排程為盡力而為：2026-12 設定為每 2 小時，實測間隔約 5–9 小時，不適合用來判斷 3 小時內的警示。
@@ -30,7 +30,8 @@ msedge --kiosk https://dashboard.voriens.dev/ --edge-kiosk-type=fullscreen
 網路或網站中斷時保留最後畫面，恢復後自動接續。版面以 1920×1080 設計並隨視窗等比縮放，
 Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動。
 更新間隔在 `wrangler.jsonc` 的 `crons`；警報最多延遲約 1 小時才會反映，地震則另外每 5 分鐘檢查一次。
-整點執行時，氣象署該整點的觀測通常尚未上架，因此顯示的多半是前一小時的觀測值。
+排在 30 分是因為氣象署約在 21 分才發布當小時的整點觀測：2026-06 至 12 月的 1,099 次抓取中，
+20 分前從未取得，23–29 分取得率 94%，30–36 分 98%。半點觀測（約 51 分發布）9 月中以後時有時無，不予採用。
 
 ### 警示規則
 
@@ -77,7 +78,7 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
 ## 架構
 
 ```
-Cloudflare Cron（每小時整點；地震每 5 分鐘）→ worker/index.js → 寫入 KV → 回應 /data/*.json
+Cloudflare Cron（每小時 30 分；地震每 5 分鐘）→ worker/index.js → 寫入 KV → 回應 /data/*.json
 GitHub Actions（每小時／可手動）→ scripts/prefetch.mjs → docs/data/（以下路徑）
   └─ 兩者共用 scripts/collect.mjs
        ├─ 氣象署 .js → 今日最高/最低溫              → docs/data/summary.json
