@@ -253,9 +253,9 @@ dd { font-size: 0.36rem; font-weight: 700; }
 .quake-side { display: flex; flex-direction: column; min-height: 0; }
 .quake h2 { font-size: 0.34rem; white-space: normal; }
 .quake-local { margin-top: 0.2rem; font-size: 0.28rem; color: var(--muted); }
-.quake-local strong { display: block; font-size: 1.3rem; line-height: 1.15; color: #8a03b0; }
+.quake-local strong { display: block; font-size: 1.25rem; line-height: 1.1; color: #8a03b0; }
 .quake dl { margin-top: 0.16rem; }
-.quake dl > div { display: grid; grid-template-columns: 1.15rem minmax(0, 1fr); align-items: baseline; padding: 0.11rem 0; border-top: 1px solid var(--line); }
+.quake dl > div { display: grid; grid-template-columns: 1.15rem minmax(0, 1fr); align-items: baseline; padding: 0.07rem 0; border-top: 1px solid var(--line); }
 .quake dt { font-size: 0.24rem; }
 .quake dd { font-size: 0.3rem; }
 #quakeMore { font-size: 0.24rem; color: var(--muted); }
