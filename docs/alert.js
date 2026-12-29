@@ -3,12 +3,12 @@
 //   severe   豪雨以上／大雷雨／陸上強風／颱風警報 in force for the area,
 //            or an earthquake of 震度 2 or more in 中壢 or 3 or more in 桃園市 (for 2 hours or until closed)
 //   red      大雨特報 in force for the area,
-//            or rain probability above the threshold within the next 3 hours,
+//            or rain probability at or above the threshold within the next 3 hours,
 //            or 新街溪 at or above its 紅色警戒 level
 //   yellow   … within the next 5 hours, or at or above 黃色警戒
 //   unknown  no forecast covering the next 5 hours, so "no alert" cannot be claimed
 //   normal
-export const RAIN_THRESHOLD = 80; // percent; alerts when *above* this
+export const RAIN_THRESHOLD = 70; // percent; alerts at this value and above, see the README
 export const RED_HOURS = 3;
 export const YELLOW_HOURS = 5;
 
@@ -67,8 +67,8 @@ export function evaluateAlert(data, now = Date.now(), quakes = []) {
   ];
 
   const rainLevel =
-    red.max > RAIN_THRESHOLD ? "red"
-    : yellow.max > RAIN_THRESHOLD ? "yellow"
+    red.max >= RAIN_THRESHOLD ? "red"
+    : yellow.max >= RAIN_THRESHOLD ? "yellow"
     : yellow.complete ? "normal"
     : "unknown";
 

@@ -88,8 +88,8 @@ function renderAlert(now) {
 
   text("rain3h", withUnit(alert.rain3h, "%"));
   text("rain5h", withUnit(alert.rain5h, "%"));
-  $("rain3Tile").classList.toggle("over", alert.rain3h > RAIN_THRESHOLD);
-  $("rain5Tile").classList.toggle("over", alert.rain3h > RAIN_THRESHOLD);
+  $("rain3Tile").classList.toggle("over", alert.rain3h >= RAIN_THRESHOLD);
+  $("rain5Tile").classList.toggle("over", alert.rain3h >= RAIN_THRESHOLD);
   $("rain5Tile").classList.toggle("near", alert.rainLevel === "yellow");
 }
 
