@@ -1,6 +1,7 @@
 import { evaluateAlert, RAIN_THRESHOLD } from "./alert.js";
 
-const DATA_POLL_MS = 5 * 60_000;
+const DATA_POLL_MS = 5 * 60_000; // re-reads the prefetched JSON, not the sources
+const IMAGE_MS = 3600_000; // how often images are fetched again
 const TICK_MS = 15_000;
 const STALE_MS = 3 * 3600_000; // past the red-alert horizon the data cannot be trusted
 const TREND_DAYS = 7;
@@ -120,9 +121,18 @@ function renderWeather(weather) {
   text("weatherObserved", weather?.observedAt ? `觀測 ${weather.observedAt}` : "無資料");
 }
 
+// True when an image is due: a new hour has begun, or it is not showing.
+function imageDue(img) {
+  const hour = String(Math.floor(Date.now() / IMAGE_MS));
+  if (img.dataset.hour === hour && img.naturalWidth) return false;
+  img.dataset.hour = hour;
+  return true;
+}
+
 function renderImagery() {
-  const bust = Math.floor(Date.now() / DATA_POLL_MS);
+  const bust = Date.now();
   const load = (img, src, fallback) => {
+    if (!imageDue(img)) return;
     img.onerror = fallback ? () => { img.onerror = null; img.src = fallback; } : null;
     img.src = src;
   };
@@ -131,7 +141,7 @@ function renderImagery() {
 }
 
 // ---- Water ----------------------------------------------------------------
-const WATER_LATE_MS = 3600_000; // the gauge reports every 10 minutes
+const WATER_LATE_MS = 2 * 3600_000; // more than one hourly refresh missed
 
 function renderWaterAge(water, now) {
   const at = Date.parse(water?.observedAtIso);
@@ -165,9 +175,11 @@ function renderWater(water) {
   const img = $("waterShot");
   const show = (ok) => { img.hidden = !ok; $("waterShotFallback").hidden = ok; };
   if (water?.imageUrl) {
-    img.onload = () => show(true);
-    img.onerror = () => show(false);
-    img.src = `${water.imageUrl}${water.imageUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
+    if (imageDue(img)) {
+      img.onload = () => show(true);
+      img.onerror = () => show(false);
+      img.src = `${water.imageUrl}${water.imageUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
+    }
   } else {
     show(false);
   }

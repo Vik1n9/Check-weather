@@ -2,9 +2,9 @@ name: Prefetch dashboard data
 
 on:
   schedule:
-    # Every 2 hours (cron cannot express 120-minute intervals directly). Times are UTC.
+    # Every hour.
     # Off the hour on purpose: GitHub delays or drops runs scheduled at minute 0.
-    - cron: "23 */2 * * *"
+    - cron: "23 * * * *"
   workflow_dispatch:
   push:
     branches: [main]

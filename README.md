@@ -6,8 +6,8 @@
 
 👉 **https://vik1n9.github.io/Check-weather/**
 
-頁面為純靜態網站，資料由 GitHub Actions 預抓。排程設定為每 2 小時，但 GitHub 為盡力而為，
-2026-12 實測間隔約 5–9 小時。**電視看板請用下節的本機模式**，線上版僅適合遠端查看。
+頁面為純靜態網站，資料由 GitHub Actions 預抓。排程設定為每小時，但 GitHub 為盡力而為，
+2026-12（當時設定為每 2 小時）實測間隔約 5–9 小時。**電視看板請用下節的本機模式**，線上版僅適合遠端查看。
 
 ## 電視看板（Windows 主機）
 
@@ -16,7 +16,8 @@
    要開機自動啟動，把它的捷徑放進 `shell:startup`。
 3. 結束：看板按 `Alt+F4`，再關閉「Check-weather server」視窗。
 
-本機伺服器每 10 分鐘直接抓取各來源，寫入 `.live/`（不進版控），頁面每 5 分鐘自動更新。
+本機伺服器每小時直接抓取各來源，寫入 `.live/`（不進版控）；頁面每 5 分鐘檢查一次新資料，圖片每小時重抓。
+間隔為 `server.js` 的 `REFRESH_MS`。警報因此最多延遲約 1 小時才會反映。
 版面以 1920×1080 設計並隨視窗等比縮放，Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動。
 
 ### 警示規則
@@ -58,7 +59,7 @@
 ## 架構
 
 ```
-GitHub Actions（每 2 小時／可手動），或本機 server.js（每 10 分鐘，寫入 .live/）
+GitHub Actions（每小時／可手動），或本機 server.js（每小時，寫入 .live/）
   └─ scripts/prefetch.mjs
        ├─ 氣象署 .js → 今日最高/最低溫              → docs/data/summary.json
        ├─ 氣象署 3hr 模組 → 今日降雨機率(PoP)        → docs/data/summary.json
@@ -89,7 +90,7 @@ GitHub Pages（main /docs）→ 顯示靜態頁面（讀 ./data/summary.json）
 3. 到 **Actions** 分頁手動執行一次「Prefetch dashboard data」（workflow_dispatch），
    產生第一份資料後網站即可顯示。
 
-> 排程 cron 為 UTC（`23 */2 * * *`，約每 2 小時一次）；GitHub 排程為盡力而為，可能略有延遲。
+> 排程 cron 為 UTC（`23 * * * *`，每小時一次）；GitHub 排程為盡力而為，可能略有延遲。
 
 ## 本地開發
 

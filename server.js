@@ -1,6 +1,5 @@
 // Local server: runs the TV dashboard on its Windows host, and local development.
-// It refreshes its own copy of the data in .live/ every 10 minutes (the sources'
-// own cadence), because the GitHub Actions schedule behind the public GitHub
+// It refreshes its own copy of the data in .live/ every hour, because the GitHub Actions schedule behind the public GitHub
 // Pages site can lag by hours. Open http://localhost:4173/.
 import { constants } from "node:fs";
 import http from "node:http";
@@ -15,7 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "docs");
 const liveDir = path.join(__dirname, ".live");
 const port = Number(process.env.PORT || 4173);
-const REFRESH_MS = 10 * 60_000;
+const REFRESH_MS = 60 * 60_000;
 
 function setCors(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
