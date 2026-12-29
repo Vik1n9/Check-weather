@@ -28,13 +28,13 @@
   top: 0;
   right: 0;
   max-width: 0.62rem;
-  padding: 0.04rem 0.06rem;
-  border: 0.02rem solid #17211c;
+  padding: 0.01rem 0.02rem;
+  border: 0.015rem solid #17211c;
   border-radius: 0.06rem;
   font: inherit;
-  font-size: 0.15rem;
+  font-size: 0.2rem;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.1;
   color: #17211c;
   background: #fff;
   cursor: pointer;
@@ -46,29 +46,29 @@
 
 #demoPanel {
   position: absolute;
-  top: 1.4rem;
+  top: 1.24rem;
   left: 0.28rem;
   z-index: 30;
   width: max-content;
   max-width: 9.2rem;
   display: flex;
   flex-direction: column;
-  gap: 0.08rem;
-  padding: 0.16rem 0.18rem;
+  gap: 0.06rem;
+  padding: 0.12rem 0.16rem;
   border: 0.02rem solid #17211c;
   border-radius: 0.1rem;
   background: #fff;
   color: #17211c;
   box-shadow: 0 0.08rem 0.3rem rgb(0 0 0 / 35%);
-  font-size: 0.16rem;
-  line-height: 1.3;
+  font-size: 0.2rem;
+  line-height: 1.2;
 }
 
 .demo-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.06rem;
+  gap: 0.05rem;
 }
 
 .demo-label {
@@ -78,11 +78,11 @@
 }
 
 #demoPanel button {
-  padding: 0.04rem 0.1rem;
+  padding: 0.03rem 0.08rem;
   border: 0.015rem solid #7a8880;
   border-radius: 0.05rem;
   font: inherit;
-  font-size: 0.15rem;
+  font-size: 0.2rem;
   color: #17211c;
   background: #eef3ee;
   cursor: pointer;
@@ -103,11 +103,21 @@
   outline-offset: 0.03rem;
 }
 
-#demoReset { align-self: flex-start; font-weight: 700; }
+.demo-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+}
+
+#demoReset {
+  flex: none;
+  font-size: 0.2rem;
+  font-weight: 700;
+}
 
 #demoResult {
   margin: 0;
-  font-size: 0.15rem;
+  font-size: 0.2rem;
   font-weight: 700;
 }
 
@@ -130,6 +140,8 @@
     width: 100%;
     max-width: none;
   }
+
+  #demoPanel button[data-category] { min-height: 0.44rem; }
 
   #demoResult { white-space: normal; }
 }

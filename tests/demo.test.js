@@ -60,6 +60,25 @@ test("each option of each category gives the expected alert result", () => {
   }
 });
 
+test("water history rises to the current level only in the last 12 hours", () => {
+  const now = Date.parse("2026-12-30T03:00:00Z");
+  const { history } = buildData({ water: "red" }, now, now);
+  const dayBeforeEnd = history.at(-25)[1];
+  const last = history.at(-1)[1];
+  assert.ok(dayBeforeEnd < 1.0, `24h before end was ${dayBeforeEnd}`);
+  assert.equal(last, 2.95);
+});
+
+test("rain data rebuilt at a later time still evaluates as red", () => {
+  const now = Date.parse("2026-12-30T03:00:00Z");
+  const quakeAt = now - 3600_000;
+  const later = now + 5 * 3600_000;
+  const data = buildData({ rain: "red" }, later, quakeAt);
+  const alert = evaluateAlert(data.summary, later, activeQuakes(data.quakes, [], later));
+  assert.equal(alert.level, "red");
+  assert.equal(alert.rainLevel, "red");
+});
+
 test("each simulated earthquake has the scope and level quakeTrigger gives", () => {
   const now = Date.parse("2026-12-30T03:00:00Z");
   const quakeAt = now - 10 * 60_000;

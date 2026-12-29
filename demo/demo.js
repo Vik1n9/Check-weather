@@ -4,11 +4,16 @@ import { activeQuakes, evaluateAlert } from "./alert.js";
 // Intercept the three data requests before app.js starts loading.
 const originalFetch = window.fetch.bind(window);
 let simulated = null;
-const DATA_FILES = {
-  "summary.json": () => simulated.summary,
-  "quakes.json": () => simulated.quakes,
-  "water-history.json": () => simulated.history,
+const DATA_KEYS = {
+  "summary.json": "summary",
+  "quakes.json": "quakes",
+  "water-history.json": "history",
 };
+
+function refresh(now = Date.now()) {
+  simulated = buildData(selection, now, quakeAt);
+  return simulated;
+}
 
 window.fetch = (input, init) => {
   const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input?.url;
@@ -20,9 +25,10 @@ window.fetch = (input, init) => {
   }
   const match = pathname.match(/\/data\/([^/]+)$/);
   if (!match) return originalFetch(input, init);
-  const read = DATA_FILES[match[1]];
-  if (!read) return Promise.resolve(new Response("Not found", { status: 404 }));
-  return Promise.resolve(new Response(JSON.stringify(read()), {
+  const key = DATA_KEYS[match[1]];
+  if (!key) return Promise.resolve(new Response("Not found", { status: 404 }));
+  const data = refresh();
+  return Promise.resolve(new Response(JSON.stringify(data[key]), {
     status: 200,
     headers: { "Content-Type": "application/json; charset=utf-8" },
   }));
@@ -30,7 +36,7 @@ window.fetch = (input, init) => {
 
 let selection = normalizeSelection(new URLSearchParams(location.search));
 let quakeAt = Date.now();
-simulated = buildData(selection, quakeAt, quakeAt);
+refresh(quakeAt);
 
 function writeQuery() {
   const params = new URLSearchParams();
@@ -81,7 +87,10 @@ reset.addEventListener("click", resetAll);
 
 const result = document.createElement("p");
 result.id = "demoResult";
-panel.append(reset, result);
+const actions = document.createElement("div");
+actions.className = "demo-actions";
+actions.append(reset, result);
+panel.append(actions);
 document.querySelector(".stage").append(panel);
 
 toggle.addEventListener("click", () => {
@@ -100,15 +109,25 @@ function syncButtons() {
   }
 }
 
+function closedQuakeIds() {
+  try {
+    const stored = JSON.parse(localStorage.getItem("closedQuakes"));
+    return Array.isArray(stored) ? stored : [];
+  } catch {
+    return [];
+  }
+}
+
 function updateResult(now = Date.now()) {
-  const quakes = activeQuakes(simulated.quakes, [], now);
-  const alert = evaluateAlert(simulated.summary, now, quakes);
+  const data = refresh(now);
+  const quakes = activeQuakes(data.quakes, closedQuakeIds(), now);
+  const alert = evaluateAlert(data.summary, now, quakes);
   result.textContent = `判定：底色 ${alert.level}｜降雨 ${alert.rainLevel}｜水位 ${alert.water.state}｜地震 ${quakes.length} 起`;
 }
 
 async function apply() {
   const now = Date.now();
-  simulated = buildData(selection, now, quakeAt);
+  refresh(now);
   writeQuery();
   syncButtons();
   updateResult(now);
@@ -130,3 +149,8 @@ function resetAll() {
 
 syncButtons();
 updateResult();
+setInterval(() => updateResult(), 15_000);
+new MutationObserver(() => updateResult()).observe(document.getElementById("quake"), {
+  attributes: true,
+  attributeFilter: ["hidden"],
+});

@@ -154,13 +154,16 @@ function waterData(water, nowMs) {
 }
 
 function buildHistory(nowMs, level) {
+  const BASE_LEVEL = 0.8;
+  const RISE_HOURS = 12;
   const count = 7 * 24 + 1;
+  const riseStart = count - 1 - RISE_HOURS;
   const points = [];
   for (let i = 0; i < count; i++) {
     const at = nowMs - 7 * DAY + i * HOUR;
-    // Deterministic wave so the trend chart has a shape without Math.random.
-    const wave = Math.sin(i / 9) * 0.05 + Math.sin(i / 4) * 0.015;
-    const value = i === count - 1 ? level : Number(Math.max(0.05, level + wave).toFixed(2));
+    // Stay at the base level, then rise to the current level in the last 12 hours.
+    const progress = i <= riseStart ? 0 : (i - riseStart) / RISE_HOURS;
+    const value = i === count - 1 ? level : Number((BASE_LEVEL + (level - BASE_LEVEL) * progress).toFixed(2));
     points.push([new Date(at).toISOString(), value]);
   }
   return points;
