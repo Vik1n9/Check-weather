@@ -1,4 +1,5 @@
 import { evaluateAlert, evaluateWater, RAIN_THRESHOLD } from "./alert.js";
+import { tempColor } from "./temp-color.js";
 
 const DATA_POLL_MS = 5 * 60_000; // re-reads the prefetched JSON, not the sources
 const IMAGE_MS = 3600_000; // how often images are fetched again
@@ -123,12 +124,17 @@ function renderStatus(now) {
 }
 
 // ---- Weather --------------------------------------------------------------
+function renderTemp(id, celsius) {
+  text(id, withUnit(celsius, "°"));
+  $(id).style.color = isNum(celsius) ? tempColor(Number(celsius)) : "";
+}
+
 function renderWeather(weather) {
   const current = weather?.current || {};
   const today = weather?.today || {};
-  text("todayLow", withUnit(today.lowC, "°"));
-  text("todayHigh", withUnit(today.highC, "°"));
-  text("currentTemp", withUnit(current.temperatureC, "°"));
+  renderTemp("todayLow", today.lowC);
+  renderTemp("todayHigh", today.highC);
+  renderTemp("currentTemp", current.temperatureC);
   text("todayPop", withUnit(today.rainProbabilityPercent, "%"));
   text("currentAt", withUnit(current.apparentTemperatureC, "°"));
   text("currentRh", withUnit(current.humidityPercent, "%"));
@@ -340,7 +346,7 @@ async function load() {
 // The TV page is never reloaded by hand, so it reloads itself once a new version
 // is deployed. index.html is left out: the CDN may inject per-request markup
 // there, which would look like an endless stream of updates.
-const CODE_FILES = ["./app.js", "./alert.js", "./styles.css"];
+const CODE_FILES = ["./app.js", "./alert.js", "./temp-color.js", "./styles.css"];
 let runningCode = null;
 
 async function readCode(cache) {

@@ -12,7 +12,6 @@
   --on-bg: var(--ink);
   --on-bg-muted: var(--muted);
   --blue: #1d6fa3;
-  --amber: #a85f00;
   --green: #1f7a5a;
   --warn-yellow: #e08a00;
   --warn-red: #d3302a;
@@ -161,9 +160,6 @@ h2 small { margin-left: 0.14rem; font-size: 0.23rem; font-weight: 400; color: va
 .temps { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); align-items: center; }
 .temps span { display: block; font-size: 0.26rem; color: var(--muted); }
 .temps strong { display: block; font-size: 1.3rem; line-height: 1.1; }
-.low strong { color: var(--blue); }
-.high strong { color: var(--amber); }
-.now strong { color: var(--green); }
 
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.12rem; }
 .tiles > div { display: flex; align-items: baseline; justify-content: space-between; padding: 0.12rem 0.18rem; border-radius: 0.08rem; background: var(--tile); white-space: nowrap; }

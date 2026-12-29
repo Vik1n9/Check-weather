@@ -16,6 +16,7 @@ import {
   readScriptVar,
 } from "../scripts/sources.mjs";
 import { evaluateAlert } from "../docs/alert.js";
+import { tempColor } from "../docs/temp-color.js";
 
 test("parseWaterRows extracts stream, station and bank heights from a row", () => {
   const html = `
@@ -329,4 +330,15 @@ test("evaluateAlert includes the stream's own warning levels", () => {
   assert.equal(run("2.95m", { age: 4 }).level, "red"); // an old high reading keeps alerting
   assert.equal(run("0.8m", { water: { found: false } }).water.state, "unknown");
   assert.equal(run("0.8m", { water: { chart: null } }).water.state, "unknown");
+});
+
+test("tempColor runs from dark blue through yellow to red and clamps at both ends", () => {
+  const blue = "oklch(0.38 0.15 262)", yellow = "oklch(0.6 0.123 85)", red = "oklch(0.55 0.21 28)";
+  assert.equal(tempColor(13), blue);
+  assert.equal(tempColor(-5), blue);
+  assert.equal(tempColor(21.5), yellow);
+  assert.equal(tempColor(30), red);
+  assert.equal(tempColor(41), red);
+  const hues = Array.from({ length: 18 }, (_, i) => Number(tempColor(13 + i).match(/([\d.]+)\)$/)[1]));
+  assert.ok(hues.every((h, i) => i === 0 || h < hues[i - 1])); // no jumps back
 });
