@@ -1,4 +1,4 @@
-import { activeQuakes, evaluateAlert, evaluateWater, RAIN_THRESHOLD } from "./alert.js";
+import { activeQuakes, evaluateAlert, evaluateWater, isHeavyRain, RAIN_THRESHOLD } from "./alert.js";
 import { tempColor } from "./temp-color.js";
 
 const DATA_POLL_MS = 60_000; // re-reads the prefetched JSON, not the sources
@@ -61,7 +61,8 @@ function renderAlert(now) {
   renderQuake(shown);
   const alert = evaluateAlert(data, now, shown);
   const severe = alert.warnings.filter((w) => w.severe);
-  const others = alert.warnings.filter((w) => !w.severe).map((w) => w.name);
+  const heavyRain = alert.level === "red" ? alert.warnings.find(isHeavyRain) : null;
+  const others = alert.warnings.filter((w) => !w.severe && w !== heavyRain).map((w) => w.name);
   document.body.dataset.level = alert.level;
 
   let title;
@@ -73,12 +74,12 @@ function renderAlert(now) {
     detail = [several ? "" : [severe[0].area, validity(severe[0])].filter(Boolean).join("，"), waterText(alert.water), rainText(alert), ...others];
   } else {
     // Name whatever put the dashboard at this level.
-    const causes = [];
+    const causes = heavyRain ? [heavyRain.name] : [];
     if (alert.water?.state === alert.level && WATER_NAMES[alert.level]) causes.push(`溪水位${WATER_NAMES[alert.level]}`);
     if (alert.rainLevel === alert.level)
       causes.push({ red: "即將降雨", yellow: "降雨注意", normal: "目前無警示", unknown: "無法判斷警示" }[alert.level]);
     title = causes.join("・");
-    detail = [waterText(alert.water), rainText(alert), ...others];
+    detail = [heavyRain && [heavyRain.area, validity(heavyRain)].filter(Boolean).join("，"), waterText(alert.water), rainText(alert), ...others];
   }
   detail = detail.filter(Boolean).join("　");
   text("alertTitle", title);

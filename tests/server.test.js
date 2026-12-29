@@ -316,6 +316,21 @@ test("parseWarnings fails loudly when the source changes format", () => {
   assert.throws(() => parseWarnings("var WarnAll = [];", "var WarnTown = {};"), /changed format/);
 });
 
+test("大雨特報 turns the dashboard red, below 豪雨 and until it expires", () => {
+  const now = Date.parse("2026-12-29T00:00:00Z");
+  const at = (h) => new Date(now + h * 3600_000).toISOString();
+  const level = (pop, ...items) =>
+    evaluateAlert({ weather: { rainSlots: [{ start: at(-1), end: at(3), pop: 10 }, { start: at(3), end: at(6), pop }] }, warnings: { items } }, now).level;
+  const heavy = { code: "W26-1", name: "大雨特報", severe: false, validTo: at(1) };
+
+  assert.equal(level(10, heavy), "red");
+  assert.equal(level(90, heavy), "red"); // above the 5-hour yellow
+  assert.equal(level(10, { ...heavy, validTo: null }), "red");
+  assert.equal(level(10, { ...heavy, validTo: at(-1) }), "normal"); // expired
+  assert.equal(level(10, heavy, { code: "W26-2", severe: true }), "severe");
+  assert.equal(level(10, { code: "W27", name: "濃霧特報", severe: false }), "normal"); // others stay text only
+});
+
 test("evaluateAlert includes the stream's own warning levels", () => {
   const now = Date.parse("2026-12-29T00:00:00Z");
   const at = (h) => new Date(now + h * 3600_000).toISOString();

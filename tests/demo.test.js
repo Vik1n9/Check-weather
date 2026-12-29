@@ -32,7 +32,7 @@ test("each option of each category gives the expected alert result", () => {
     },
     warning: {
       none: ["normal", "normal", "normal"],
-      heavy: ["normal", "normal", "normal"],
+      heavy: ["red", "normal", "normal"],
       torrential: ["severe", "normal", "normal"],
       storm: ["severe", "normal", "normal"],
       wind: ["severe", "normal", "normal"],
