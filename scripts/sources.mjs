@@ -1,7 +1,6 @@
 // Shared data-source logic for Check-weather.
-// Imported by both the local dev server (server.js) and the Actions prefetch
-// script (scripts/prefetch.mjs) so parsing lives in one place.
-import vm from "node:vm";
+// Imported by the Cloudflare Worker, the Actions prefetch script and the local dev
+// server, so it sticks to web-standard APIs (no node:* imports).
 
 export const CWA_CHART_URL = "https://www.cwa.gov.tw/Data/js/3hr/ChartData_3hr_R_AgriM.js";
 export const CWA_GT_URL = "https://www.cwa.gov.tw/Data/js/GT/TableData_GT_R_AgriM.js";
@@ -32,7 +31,15 @@ export const WATER_OPENDATA_URL =
 // Per-station逐三小時 forecast module (contains 降雨機率 / probability of precipitation).
 export const CWA_AGRIM_3HR_BASE = "https://www.cwa.gov.tw/V8/C/L/AgriM/MOD/3hr/";
 
+// 警特報：the script behind every CWA page's warning menu (titles, 發布時間,
+// 有效時間), plus the per-township list for 桃園市 (county id 68).
+export const CWA_WARN_CONTENT_URL = "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js";
+export const CWA_WARN_TOWN_URL = "https://www.cwa.gov.tw/Data/js/warn/Warning_68.js";
+
 export const TARGET_PID = "M024";
+// 農工中心 and 新街橋 are both in 中壢區, so warnings are matched to that township.
+export const TARGET_COUNTY = "桃園市";
+export const TARGET_TOWN = { id: "6800200", name: "中壢區" };
 export const TARGET_STATION = "新街橋";
 export const FALLBACK_STATIONS = ["觀新橋"];
 // 新街橋's internal station id in the 本局列管水位站 list. Derived once from
@@ -70,6 +77,7 @@ export async function fetchText(url, options = {}, ttlMs = 60_000) {
   if (cached && Date.now() - cached.time < ttlMs) return cached.text;
 
   const response = await fetch(url, {
+    signal: AbortSignal.timeout(15_000),
     ...options,
     headers: {
       "User-Agent": "Mozilla/5.0 watcher local dashboard",
@@ -84,11 +92,98 @@ export async function fetchText(url, options = {}, ttlMs = 60_000) {
   return text;
 }
 
-export function runDataScript(script) {
-  const context = {};
-  vm.createContext(context);
-  vm.runInContext(script, context, { timeout: 1000 });
-  return context;
+// 氣象署 publishes data as scripts of plain `var NAME = <literal>;` statements.
+// Read one of those literals without executing the script (Workers forbid eval).
+// With `key`, only that member is parsed, which keeps the ~400 KB forecast file
+// cheap. Throws on anything that is not a literal; undefined if absent.
+export function readScriptVar(script, name, key) {
+  const decl = new RegExp(`\\bvar\\s+${name}\\s*=\\s*`).exec(script);
+  if (!decl) return undefined;
+  let i = decl.index + decl[0].length;
+  if (key != null) {
+    const end = script.indexOf("\nvar ", i);
+    const at = script.indexOf(`'${key}':`, i);
+    if (at < 0 || (end >= 0 && at > end)) return undefined;
+    i = at + key.length + 3;
+  }
+
+  const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0" };
+  const fail = () => {
+    throw new Error(`Unexpected data format in ${name} at ${i}: ${script.slice(i, i + 20)}`);
+  };
+  const skip = () => {
+    for (;;) {
+      while (/\s/.test(script[i] ?? "")) i += 1;
+      if (script.startsWith("//", i)) i = (script.indexOf("\n", i) + 1) || script.length;
+      else if (script.startsWith("/*", i)) i = (script.indexOf("*/", i) + 2) || script.length;
+      else return script[i];
+    }
+  };
+  const string = () => {
+    const quote = script[i];
+    const start = (i += 1);
+    while (script[i] !== quote) {
+      if (i >= script.length) fail();
+      i += script[i] === "\\" ? 2 : 1;
+    }
+    const raw = script.slice(start, i);
+    i += 1;
+    return raw.includes("\\")
+      ? raw.replace(/\\(?:u([\da-fA-F]{4})|x([\da-fA-F]{2})|([\s\S]))/g, (_, u, x, c) =>
+        (c == null ? String.fromCharCode(parseInt(u ?? x, 16)) : c === "\n" ? "" : ESCAPES[c] ?? c))
+      : raw;
+  };
+  const word = () => {
+    const start = i;
+    while (/[\w.$+-]/.test(script[i] ?? "")) i += 1;
+    return script.slice(start, i) || fail();
+  };
+  const value = () => {
+    const c = skip();
+    if (c === "'" || c === '"') {
+      let s = string();
+      while (skip() === "+") {
+        i += 1;
+        if (!/['"]/.test(skip() ?? "")) fail();
+        s += string();
+      }
+      return s;
+    }
+    if (c === "[") {
+      const list = [];
+      for (i += 1; skip() !== "]";) {
+        list.push(value());
+        if (skip() === ",") i += 1;
+        else if (script[i] !== "]") fail();
+      }
+      i += 1;
+      return list;
+    }
+    if (c === "{") {
+      const object = {};
+      for (i += 1; skip() !== "}";) {
+        const k = /['"]/.test(script[i]) ? string() : word();
+        if (skip() !== ":") fail();
+        i += 1;
+        object[k] = value();
+        if (skip() === ",") i += 1;
+        else if (script[i] !== "}") fail();
+      }
+      i += 1;
+      return object;
+    }
+    const w = word();
+    if (w === "true" || w === "false") return w === "true";
+    if (w === "null") return null;
+    return Number.isFinite(Number(w)) ? Number(w) : fail();
+  };
+  return value();
+}
+
+// "2026/12/29 23:30" in Taipei. Taiwan is UTC+8 all year; plain arithmetic avoids
+// the ~10 ms cold start of Intl, the whole CPU allowance of a free Worker run.
+export function taipeiClock(now = new Date()) {
+  return new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 16).replace("T", " ").replaceAll("-", "/");
 }
 
 export function parseCwaTime(label) {
@@ -107,12 +202,10 @@ export async function getWeather() {
     fetchText(CWA_CHART_URL),
     fetchText(CWA_GT_URL),
   ]);
-  const chart = runDataScript(chartScript);
-  const gt = runDataScript(gtScript);
-  const station = chart.TempArray_3hr?.[TARGET_PID];
+  const station = readScriptVar(chartScript, "TempArray_3hr", TARGET_PID);
   if (!station) throw new Error(`CWA station ${TARGET_PID} not found`);
 
-  const times = chart.Time_3hr?.C || [];
+  const times = readScriptVar(chartScript, "Time_3hr")?.C || [];
   const items = times.map((label, index) => {
     const wx = station.Wx.C[index] || ["", "無資料"];
     return {
@@ -124,12 +217,12 @@ export async function getWeather() {
     };
   });
 
-  const now = gt.GT?.[TARGET_PID] || {};
+  const now = readScriptVar(gtScript, "GT", TARGET_PID) || {};
   return {
     station: "農工中心",
     pid: TARGET_PID,
     source: CWA_CHART_URL,
-    observedAt: htmlText(gt.GT_Time?.C || ""),
+    observedAt: htmlText(readScriptVar(gtScript, "GT_Time")?.C || ""),
     current: {
       temperatureC: now.C_T,
       apparentTemperatureC: now.C_AT,
@@ -513,15 +606,7 @@ export function parseRainProbability(html, now = new Date()) {
     if (v) (pops[m[1]] ||= []).push(Number(v[1]));
   }
 
-  const [, mo, da] = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Taipei",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  })
-    .format(now)
-    .split("-");
-  const todayMMDD = `${mo}/${da}`;
+  const todayMMDD = taipeiClock(now).slice(5, 10);
   const todayDay = Object.keys(dayDate).find((d) => dayDate[d] === todayMMDD);
   const vals = todayDay ? pops[todayDay] || [] : [];
   return {
@@ -530,21 +615,153 @@ export function parseRainProbability(html, now = new Date()) {
   };
 }
 
+// Every 降雨機率 cell of the same module as an absolute time slot, so the page can
+// evaluate "未來 N 小時" against its own clock however old the prefetch is.
+export function parseRainSlots(html, now = new Date()) {
+  const dayDate = {};
+  for (const m of html.matchAll(/id="PC3_(D\d+)"[^>]*>\s*(\d{2}\/\d{2})/g))
+    dayDate[m[1]] = m[2];
+
+  // The page prints MM/DD only; pick the year that lands closest to now.
+  const startOf = (day, hour) => {
+    if (!dayDate[day]) return NaN;
+    const [mm, dd] = dayDate[day].split("/");
+    const year = now.getUTCFullYear();
+    return [year - 1, year, year + 1]
+      .map((y) => Date.parse(`${y}-${mm}-${dd}T${hour}:00:00+08:00`))
+      .sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0];
+  };
+
+  const slots = [];
+  for (const m of html.matchAll(
+    /<td[^>]*headers="PC3_Po PC3_D\d+ PC3_(D\d+)H(\d{2})[^"]*"[^>]*>([\s\S]*?)<\/td>/g,
+  )) {
+    const start = startOf(m[1], m[2]);
+    const pop = htmlText(m[3]).match(/(\d+)\s*%/);
+    if (Number.isFinite(start)) slots.push({ start, pop: pop ? Number(pop[1]) : null });
+  }
+  slots.sort((a, b) => a.start - b.start);
+  // A slot runs until the next one begins (the first is cut short by the current
+  // hour); the last is a regular 3-hour slot.
+  return slots
+    .map((slot, i) => ({
+      start: new Date(slot.start).toISOString(),
+      end: new Date(slots[i + 1]?.start ?? slot.start + 3 * 3600_000).toISOString(),
+      pop: slot.pop,
+    }))
+    .filter((slot) => slot.pop != null);
+}
+
 export async function getTodayRainProbability(pid = TARGET_PID, now = new Date()) {
   const url = `${CWA_AGRIM_3HR_BASE}${pid}_3hr_PC.html`;
   const html = await fetchText(url, {}, 30_000);
   return {
     pid,
     ...parseRainProbability(html, now),
+    slots: parseRainSlots(html, now),
     source: url,
     updatedAt: new Date().toISOString(),
   };
 }
 
+// ---- 警特報 (warnings in force for 中壢區) ---------------------------------
+const RAIN_LEVELS = { 1: "大雨特報", 2: "豪雨特報", 3: "大豪雨特報", 4: "超大豪雨特報" };
+const WIND_LEVELS = { 1: "黃色燈號", 2: "橙色燈號", 3: "紅色燈號" };
+
+// "2026/12/29 22:24" or winfo's "2026/6/18 下午 06:50:00" (Asia/Taipei) → ISO, or null.
+export function parseTaipeiTime(label = "") {
+  const m = String(label).match(/(\d{4})[/-](\d{1,2})[/-](\d{1,2})\s+(上午|下午)?\s*(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const [y, mo, d, , h, mi] = m.slice(1).map(Number);
+  const hour = m[4] ? (h % 12) + (m[4] === "下午" ? 12 : 0) : h;
+  return new Date(Date.UTC(y, mo - 1, d, hour - 8, mi)).toISOString();
+}
+
+// `severe` marks what turns the dashboard to its highest alert: 豪雨 or above,
+// 大雷雨, any 陸上強風 signal, and any typhoon warning still in force. Everything
+// else in force for the township is listed without changing the background.
+export function parseWarnings(contentScript, townScript) {
+  const active = readScriptVar(contentScript, "WarnAll");
+  const towns = readScriptVar(townScript, "WarnTown");
+  // Missing data must surface as a failure, never as "no warnings".
+  if (!active || !towns?.[TARGET_TOWN.id]) throw new Error("CWA warning data has changed format");
+  const content = readScriptVar(contentScript, "WarnContent");
+  const items = [];
+  const detail = (id) => {
+    const info = content?.[id]?.C || {};
+    return {
+      title: htmlText(info.title || ""),
+      issuedAt: parseTaipeiTime(info.issued),
+      validTo: parseTaipeiTime(info.validto),
+    };
+  };
+
+  for (const code of towns[TARGET_TOWN.id]) {
+    const [id, level] = code.split("-");
+    // Typhoon warnings are handled below, from the nationwide list.
+    if (id === "W21") continue;
+    const { title, issuedAt, validTo } = detail(id);
+    const name =
+      id === "W26" ? RAIN_LEVELS[level] || title
+      : id === "W25" ? `${title || "陸上強風特報"}${WIND_LEVELS[level] ? `（${WIND_LEVELS[level]}）` : ""}`
+      : title || code;
+    const severe = id === "W25" || (id === "W26" && Number(level) >= 2);
+    items.push({ code, name, area: TARGET_TOWN.name, severe, issuedAt, validTo });
+  }
+
+  if (active.includes("TY_WARN")) {
+    const { title, issuedAt, validTo } = detail("TY_WARN");
+    // The final bulletin (解除颱風警報) is still listed for a while.
+    if (!title.includes("解除"))
+      items.push({ code: "TY_WARN", name: title || "颱風警報", area: "臺灣", severe: true, issuedAt, validTo });
+  }
+
+  const coversTown = (entry) =>
+    Object.values(entry?.WarnArea || {}).some(
+      (a) => String(a.County).includes(TARGET_COUNTY) && String(a.Town).includes(TARGET_TOWN.name),
+    );
+  for (const [code, name, list] of [
+    ["TY_WIND", "颱風強風告警", readScriptVar(contentScript, "WarnContent_TyWind")],
+    ["W33", "大雷雨即時訊息", readScriptVar(contentScript, "WarnContent_W33")],
+  ]) {
+    const entry = Object.values(list || {}).find(coversTown);
+    if (entry)
+      items.push({
+        code, name, area: TARGET_TOWN.name, severe: true,
+        issuedAt: parseTaipeiTime(entry.Issued), validTo: null,
+      });
+  }
+  return items;
+}
+
+export async function getWarnings() {
+  const [content, town] = await Promise.all([
+    fetchText(CWA_WARN_CONTENT_URL),
+    fetchText(CWA_WARN_TOWN_URL),
+  ]);
+  return {
+    items: parseWarnings(content, town),
+    checkedAt: new Date().toISOString(),
+    source: CWA_WARN_CONTENT_URL,
+  };
+}
+
+// ---- 水位歷線 (accumulated water-level readings) ----------------------------
+export const WATER_HISTORY_DAYS = 30;
+
+// Add one reading to [[isoTime, metres], …]: sorted, one entry per observation
+// time, limited to the retention window.
+export function appendWaterHistory(history, observedAt, levelM, now = new Date()) {
+  const points = new Map(history);
+  const at = parseTaipeiTime(observedAt);
+  if (at && Number.isFinite(levelM)) points.set(at, levelM);
+  const cutoff = new Date(now - WATER_HISTORY_DAYS * 86400_000).toISOString();
+  return [...points].filter(([t]) => t >= cutoff).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+}
+
 export async function getRadar() {
   const script = await fetchText(CWA_RADAR_LIST_URL, {}, 30_000);
-  const radar = runDataScript(script);
-  const latest = radar.RadarImg?.Tab0?.Area1?.size1?.[0];
+  const latest = readScriptVar(script, "RadarImg")?.Tab0?.Area1?.size1?.[0];
   if (!latest) throw new Error("CWA radar image list missing Tab0 Area1 size1");
   return {
     title: "雷達回波",
@@ -561,14 +778,7 @@ export async function getRadar() {
 // Compute today's (Asia/Taipei) high/low temperature from the 3-hourly forecast,
 // folding in the current observed temperature so it reflects what already happened.
 export function computeTodayHighLow(weather, now = new Date()) {
-  const taipeiDate = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Taipei",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now); // YYYY-MM-DD
-  const [, mm, dd] = taipeiDate.split("-");
-  const todayMMDD = `${mm}/${dd}`;
+  const todayMMDD = taipeiClock(now).slice(5, 10);
 
   const temps = (weather.forecast || [])
     .filter((item) => item.date === todayMMDD)

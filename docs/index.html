@@ -7,102 +7,83 @@
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="./styles.css">
   </head>
-  <body>
-    <main class="shell">
+  <body data-level="unknown">
+    <main class="stage">
       <header class="topbar">
-        <div>
+        <div class="brand">
           <h1>農工中心氣象與水位</h1>
-          <p>中央氣象署農業氣象站 M024 與桃園市水情資訊網</p>
+          <p id="status">載入中…</p>
         </div>
-        <button id="refreshButton" type="button">重新整理</button>
+        <div class="alert" id="alert" role="status">
+          <svg class="alert-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3 22.5 21h-21L12 3Z" /><path d="M12 10v5M12 17.6v.4" />
+          </svg>
+          <div>
+            <strong id="alertTitle">--</strong>
+            <span id="alertDetail"></span>
+          </div>
+        </div>
+        <div class="clock"><strong id="clockTime">--:--</strong><span id="clockDate">--</span></div>
       </header>
 
-      <section class="status" id="status">載入中...</section>
-
-      <section class="summary-grid">
-        <article class="metric-card weather-card">
-          <span class="label">農工中心今日氣溫</span>
-          <div class="temp-headline">
-            <div class="temp-item low"><span class="cap">今日最低</span><strong id="todayLow">--</strong></div>
-            <div class="temp-item high"><span class="cap">今日最高</span><strong id="todayHigh">--</strong></div>
-            <div class="temp-item pop"><span class="cap">今日降雨機率</span><strong id="todayPop">--</strong></div>
-          </div>
-          <p class="now-line">
-            目前 <strong id="currentTemp">--</strong>
-            <span id="weatherObserved" class="meta">--</span>
-          </p>
-          <dl>
-            <div><dt>體感</dt><dd id="currentAt">--</dd></div>
-            <div><dt>濕度</dt><dd id="currentRh">--</dd></div>
-            <div><dt>時雨量</dt><dd id="currentRain">--</dd></div>
-          </dl>
-        </article>
-
-        <article class="metric-card water-card">
-          <span class="label">新街橋即時水位</span>
-          <div class="metric-line">
-            <strong id="waterLevel">--</strong>
-            <span id="waterStation">--</span>
-          </div>
-          <p id="waterNote" class="note"></p>
-          <dl>
-            <div><dt>溪流</dt><dd id="waterStream">--</dd></div>
-            <div><dt>資料更新</dt><dd id="waterTime">--</dd></div>
-          </dl>
-        </article>
+      <section class="card weather">
+        <div class="card-head">
+          <h2>農工中心氣象</h2>
+          <span id="weatherObserved">--</span>
+        </div>
+        <div class="temps">
+          <div class="low"><span>今日最低</span><strong id="todayLow">--</strong></div>
+          <div class="high"><span>今日最高</span><strong id="todayHigh">--</strong></div>
+          <div class="now"><span>目前溫度</span><strong id="currentTemp">--</strong></div>
+        </div>
+        <dl class="tiles">
+          <div id="rain3Tile"><dt>3 小時內降雨</dt><dd id="rain3h">--</dd></div>
+          <div id="rain5Tile"><dt>5 小時內降雨</dt><dd id="rain5h">--</dd></div>
+          <div><dt>今日降雨機率</dt><dd id="todayPop">--</dd></div>
+          <div><dt>時雨量</dt><dd id="currentRain">--</dd></div>
+          <div><dt>體感</dt><dd id="currentAt">--</dd></div>
+          <div><dt>濕度</dt><dd id="currentRh">--</dd></div>
+        </dl>
       </section>
 
-      <section class="radar-section water-chart-section">
-        <div class="section-head">
-          <h2>新街橋水位圖</h2>
-          <span id="waterChartTime">--</span>
-        </div>
-        <figure class="water-chart-frame">
-          <div id="waterChart" class="water-chart" aria-label="新街橋水位剖面圖"></div>
-          <figcaption id="waterChartFallback" class="embed-note" hidden>
-            水位圖資料暫時無法取得，可
-            <a href="https://winfo.tycg.gov.tw/tysafep/Webpage/water.aspx"
-               target="_blank" rel="noopener noreferrer">在桃園市水情資訊網查看 ↗</a>。
-          </figcaption>
+      <section class="card imagery">
+        <figure>
+          <figcaption>衛星雲圖</figcaption>
+          <div class="shot"><img id="satelliteImage" alt="臺灣區域紅外線衛星雲圖"></div>
+        </figure>
+        <figure>
+          <figcaption>雷達回波</figcaption>
+          <div class="shot"><img id="radarImage" alt="臺灣鄰近區域雷達回波圖"></div>
         </figure>
       </section>
 
-      <section class="radar-section water-embed">
-        <div class="section-head">
-          <h2>新街橋即時水位影像</h2>
-          <span id="waterShotTime">--</span>
+      <section class="card water">
+        <div class="card-head">
+          <h2>新街溪水位<small id="waterStation">新街橋</small></h2>
+          <span id="waterObserved">--</span>
         </div>
-        <div class="water-shot">
-          <a id="waterLiveLink" class="water-shot-frame"
-             href="https://winfo.tycg.gov.tw/tysafep/Default.aspx"
-             target="_blank" rel="noopener noreferrer">
-            <img id="waterShot" alt="新街橋即時水位影像">
-          </a>
-          <p id="waterShotFallback" class="embed-note" hidden>
-            即時影像暫時無法載入，可
-            <a id="waterMapLink"
-               href="https://winfo.tycg.gov.tw/tysafep/Default.aspx"
-               target="_blank" rel="noopener noreferrer">在桃園市水情資訊網地圖開啟新街橋 ↗</a>。
-          </p>
-          <p class="embed-meta">
-            目前水位 <strong id="waterEmbedLevel">--</strong>
-            ／河岸高度 <span id="waterBankHeight">--</span>
-            <span id="waterObservedAt" class="meta"></span>
-          </p>
+        <div class="water-body">
+          <div class="water-side">
+            <strong class="level"><span id="waterLevel">--</span><small>m</small></strong>
+            <span class="badge" id="waterBadge" data-state="unknown">--</span>
+            <p id="waterMargin"></p>
+            <div class="shot camera">
+              <img id="waterShot" alt="新街橋測站即時影像">
+              <span id="waterShotFallback" hidden>即時影像暫時無法載入</span>
+            </div>
+          </div>
+          <div id="waterChart" class="water-chart"></div>
         </div>
       </section>
 
-      <section class="radar-section">
-        <div class="section-head">
-          <h2>雷達回波</h2>
-          <span id="radarTime">--</span>
+      <section class="card trend">
+        <div class="card-head">
+          <h2>累積水位圖<small id="trendRange">--</small></h2>
+          <span id="trendStats">--</span>
         </div>
-        <figure class="radar-frame">
-          <img id="radarImage" alt="臺灣鄰近區域雷達回波靜止圖">
-          <figcaption id="radarCaption">臺灣鄰近區域，靜止圖</figcaption>
-        </figure>
+        <div id="trendChart" class="trend-chart"></div>
       </section>
     </main>
-    <script src="./app.js" defer></script>
+    <script src="./app.js" type="module"></script>
   </body>
 </html>

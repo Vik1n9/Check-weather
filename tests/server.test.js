@@ -9,7 +9,13 @@ import {
   parseOpenDataStation,
   buildOpenDataChart,
   parseRainProbability,
+  parseRainSlots,
+  parseWarnings,
+  parseTaipeiTime,
+  appendWaterHistory,
+  readScriptVar,
 } from "../scripts/sources.mjs";
+import { evaluateAlert } from "../docs/alert.js";
 
 test("parseWaterRows extracts stream, station and bank heights from a row", () => {
   const html = `
@@ -183,4 +189,144 @@ test("parseRainProbability returns null when today's date is absent", () => {
     date: "06/18",
     probabilityPercent: null,
   });
+});
+
+test("parseTaipeiTime reads both official formats", () => {
+  assert.equal(parseTaipeiTime("2026-12-29 23:30:00"), "2026-12-29T15:30:00.000Z");
+  assert.equal(parseTaipeiTime("2026/6/18 下午 06:50:00"), "2026-06-18T10:50:00.000Z");
+  assert.equal(parseTaipeiTime("2026/6/18 上午 12:10:00"), "2026-06-17T16:10:00.000Z");
+  assert.equal(parseTaipeiTime(""), null);
+});
+
+test("parseRainSlots turns cells into absolute slots across the year boundary", () => {
+  // Real layout: a cut-short first hour, 3-hour groups, then single 3-hourly columns.
+  const html = `
+    <th id="PC3_D1" headers="PC3_D">12/31<br>星期四</th>
+    <th id="PC3_D2" headers="PC3_D" colspan="4">01/01<br>星期五</th>
+    <td headers="PC3_Po PC3_D1 PC3_D1H23">90%</td>
+    <td colspan="3" headers="PC3_Po PC3_D2 PC3_D2H00 PC3_D2H01 PC3_D2H02">20%</td>
+    <td headers="PC3_Po PC3_D2 PC3_D2H03">-</td>
+    <td headers="PC3_Po PC3_D2 PC3_D2H06">10%</td>
+  `;
+  assert.deepEqual(parseRainSlots(html, new Date("2026-12-31T15:30:00Z")), [
+    { start: "2026-12-31T15:00:00.000Z", end: "2026-12-31T16:00:00.000Z", pop: 90 },
+    { start: "2026-12-31T16:00:00.000Z", end: "2026-12-31T19:00:00.000Z", pop: 20 },
+    { start: "2026-12-31T22:00:00.000Z", end: "2027-01-01T01:00:00.000Z", pop: 10 },
+  ]);
+});
+
+const warnScripts = ({ all = [], content = {}, town = [], extra = "" }) => [
+  `var WarnAll = ${JSON.stringify(all)}; var WarnContent = ${JSON.stringify(content)};
+   var WarnContent_TyWind = []; ${extra || "var WarnContent_W33 = [];"}`,
+  `var WarnTown = {'6800200':${JSON.stringify(town)},'6800500':['W25-3']};`,
+];
+
+test("parseWarnings only takes warnings in force for 中壢區", () => {
+  assert.deepEqual(parseWarnings(...warnScripts({ all: ["W25", "FIFOWS"] })), []);
+
+  const content = { W25: { C: { title: "陸上強風特報", issued: "2026/12/29 22:24", validto: "2026/12/30 05:00" } } };
+  assert.deepEqual(parseWarnings(...warnScripts({ content, town: ["W25-1", "W26-1", "W26-2", "W27"] })), [
+    { code: "W25-1", name: "陸上強風特報（黃色燈號）", area: "中壢區", severe: true,
+      issuedAt: "2026-12-29T14:24:00.000Z", validTo: "2026-12-29T21:00:00.000Z" },
+    { code: "W26-1", name: "大雨特報", area: "中壢區", severe: false, issuedAt: null, validTo: null },
+    { code: "W26-2", name: "豪雨特報", area: "中壢區", severe: true, issuedAt: null, validTo: null },
+    { code: "W27", name: "W27", area: "中壢區", severe: false, issuedAt: null, validTo: null },
+  ]);
+});
+
+test("parseWarnings raises typhoon warnings until they are cancelled", () => {
+  const typhoon = (title) =>
+    parseWarnings(...warnScripts({ all: ["TY_WARN"], content: { TY_WARN: { C: { title } } } }));
+  assert.equal(typhoon("海上陸上颱風警報")[0].severe, true);
+  assert.deepEqual(typhoon("解除颱風警報"), []);
+});
+
+test("parseWarnings matches 大雷雨 messages by township", () => {
+  const w33 = (Town) =>
+    parseWarnings(...warnScripts({
+      extra: `var WarnContent_W33 = [{ID:'1',WarnArea:[{County:'桃園市',Town:'${Town}'}]}];`,
+    })).map((w) => w.name);
+  assert.deepEqual(w33("平鎮區、中壢區"), ["大雷雨即時訊息"]);
+  assert.deepEqual(w33("復興區"), []);
+});
+
+test("appendWaterHistory sorts, de-duplicates and drops expired readings", () => {
+  const now = new Date("2026-12-29T16:00:00Z");
+  const history = [["2026-11-01T00:00:00.000Z", 0.5], ["2026-12-29T15:30:00.000Z", 0.8]];
+  const next = appendWaterHistory(history, "2026-12-29 23:20:00", 0.79, now);
+  assert.deepEqual(next, [["2026-12-29T15:20:00.000Z", 0.79], ["2026-12-29T15:30:00.000Z", 0.8]]);
+  assert.deepEqual(appendWaterHistory(next, "2026-12-29 23:30:00", 0.8, now), next);
+  assert.deepEqual(appendWaterHistory(next, "", NaN, now), next);
+});
+
+test("evaluateAlert applies the 3 h / 5 h rain windows and warning priority", () => {
+  const now = Date.parse("2026-12-29T00:00:00Z");
+  const at = (h) => new Date(now + h * 3600_000).toISOString();
+  const level = (pops, items = []) =>
+    evaluateAlert({
+      weather: { rainSlots: pops.map(([from, to, pop]) => ({ start: at(from), end: at(to), pop })) },
+      warnings: { items },
+    }, now).level;
+
+  assert.equal(level([[-1, 2, 90], [2, 5, 10]]), "red");
+  assert.equal(level([[-1, 2, 10], [2, 5, 90]]), "red"); // starts inside 3 h
+  assert.equal(level([[0, 3, 10], [3, 6, 90]]), "yellow");
+  assert.equal(level([[0, 3, 10], [3, 5, 10], [5, 8, 90]]), "normal");
+  assert.equal(level([[0, 3, 80], [3, 6, 80]]), "normal"); // 超過 80%, not 80% itself
+  assert.equal(level([[-3, 0, 90], [0, 6, 10]]), "normal"); // past slot
+  assert.equal(level([[-9, 2, 10]]), "unknown"); // forecast runs out
+  assert.equal(level([[0, 2, 10], [4, 6, 10]]), "unknown"); // hole in the forecast
+  assert.equal(level([]), "unknown");
+  assert.equal(evaluateAlert(null, now).level, "unknown");
+
+  const severe = { name: "豪雨特報", severe: true, validTo: at(1) };
+  assert.equal(level([[0, 6, 90]], [severe]), "severe");
+  assert.equal(level([[0, 6, 90]], [{ ...severe, validTo: at(-1) }]), "red"); // expired
+  assert.equal(level([[0, 6, 10]], [{ ...severe, severe: false }]), "normal");
+});
+
+test("readScriptVar reads literals without executing the script", () => {
+  const script = `// Updated
+var A = {'x':['1',2,-3.5,true,null,],"y":{z:'it\\'s\\n\\u4e2d'}, /* c */ 'w':'a'+
+  'b'};
+var GT = {
+\t'M024':{'C_T':'16'},
+\t'M025':{'C_T':'17'}
+};
+var Evil = alert(1);
+var Later = {'M099':1};`;
+  assert.deepEqual(readScriptVar(script, "A"), { x: ["1", 2, -3.5, true, null], y: { z: "it's\n中" }, w: "ab" });
+  assert.deepEqual(readScriptVar(script, "GT", "M024"), { C_T: "16" });
+  assert.equal(readScriptVar(script, "GT", "M099"), undefined); // belongs to a later var
+  assert.equal(readScriptVar(script, "Nope"), undefined);
+  assert.throws(() => readScriptVar(script, "Evil"), /Unexpected data format/);
+});
+
+test("parseWarnings fails loudly when the source changes format", () => {
+  assert.throws(() => parseWarnings("var Other = 1;", "var WarnTown = {'6800200':[]};"), /changed format/);
+  assert.throws(() => parseWarnings("var WarnAll = [];", "var WarnTown = {};"), /changed format/);
+});
+
+test("evaluateAlert includes the stream's own warning levels", () => {
+  const now = Date.parse("2026-12-29T00:00:00Z");
+  const at = (h) => new Date(now + h * 3600_000).toISOString();
+  const run = (level, { pop = 10, items = [], age = 0.5, water = {} } = {}) =>
+    evaluateAlert({
+      weather: { rainSlots: [{ start: at(-1), end: at(3), pop: 10 }, { start: at(3), end: at(6), pop }] },
+      warnings: { items },
+      water: { found: true, level, observedAtIso: at(-age), chart: { yellowAlertM: 2.38, redAlertM: 2.88 }, ...water },
+    }, now);
+
+  assert.equal(run("2.37m").level, "normal");
+  assert.equal(run("2.38m").level, "yellow"); // reaching the level counts
+  assert.equal(run("2.88m").level, "red");
+  assert.equal(run("2.95m", { pop: 90 }).level, "red"); // higher of the two wins
+  assert.equal(run("0.8m", { pop: 90 }).level, "yellow");
+  assert.equal(run("2.95m", { items: [{ severe: true }] }).level, "severe");
+
+  assert.equal(run("0.8m", { age: 4 }).water.state, "unknown");
+  assert.equal(run("0.8m", { age: 4 }).level, "normal"); // noted in text, background unchanged
+  assert.equal(run("2.95m", { age: 4 }).level, "red"); // an old high reading keeps alerting
+  assert.equal(run("0.8m", { water: { found: false } }).water.state, "unknown");
+  assert.equal(run("0.8m", { water: { chart: null } }).water.state, "unknown");
 });
