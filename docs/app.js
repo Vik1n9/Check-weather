@@ -336,6 +336,35 @@ async function load() {
   tick();
 }
 
+// ---- Self-update -----------------------------------------------------------
+// The TV page is never reloaded by hand, so it reloads itself once a new version
+// is deployed. index.html is left out: the CDN may inject per-request markup
+// there, which would look like an endless stream of updates.
+const CODE_FILES = ["./app.js", "./alert.js", "./styles.css"];
+let runningCode = null;
+
+async function readCode(cache) {
+  const files = await Promise.all(CODE_FILES.map(async (file) => {
+    const response = await fetch(file, { cache });
+    if (!response.ok) throw new Error(`${file} ${response.status}`);
+    return response.text();
+  }));
+  return files.join("\n");
+}
+
+async function reloadIfUpdated() {
+  try {
+    runningCode ??= await readCode("force-cache"); // the copy this page was loaded from
+    const latest = await readCode("reload"); // from the server, and into the cache
+    // Every file was just served, so the site is up and a reload is safe.
+    if (latest !== runningCode) location.reload();
+  } catch (error) {
+    console.warn(`Update check failed, will retry: ${error.message}`);
+  }
+}
+
 load();
+reloadIfUpdated();
 setInterval(load, DATA_POLL_MS);
+setInterval(reloadIfUpdated, DATA_POLL_MS);
 setInterval(tick, TICK_MS);
