@@ -17,6 +17,7 @@ import {
   readScriptVar,
   getQuakes,
   QUAKE_CRON,
+  quakeTrigger,
   parseQuakeList,
   parseQuakeReport,
   getCameraSnapshot,
@@ -392,7 +393,7 @@ test("getCameraSnapshot accepts stills and rejects streams, errors and empty bod
 });
 
 const quakePath = "/V8/C/E/EQ/EQ115083-1221-172337.html"; // 2026-12-21 17:23:37 in Taipei
-const quakePage = (stations, county = "4級") => `
+const quakePage = (stations, county = "2級") => `
   <meta property="og:image" content="https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png" />
   <h3 class="yellow-dot-title">第 083 號顯著有感地震報告</h3>
   <span>即在花蓮縣政府北北東方  33.1  公里 ，位於花蓮縣近海</span>
@@ -466,7 +467,7 @@ test("getQuakes keeps a local earthquake for two hours from when it was first se
 
 test("an earthquake turns the dashboard severe until it ends or is closed", () => {
   const now = Date.parse("2026-12-21T10:00:00Z");
-  const quakes = { items: [{ id: "a", until: "2026-12-21T11:30:00Z", intensity: "3級", magnitude: "4.1", location: "花蓮縣近海" }] };
+  const quakes = { items: [{ id: "a", until: "2026-12-21T11:30:00Z", scope: "中壢震度", level: "3級", magnitude: "4.1", location: "花蓮縣近海" }] };
   const level = (closed, at) => evaluateAlert({}, at, activeQuakes(quakes, closed, at)).level;
   assert.equal(level([], now), "severe");
   assert.equal(level(["a"], now), "unknown");
@@ -479,4 +480,18 @@ test("the earthquake trigger is the one configured in wrangler.jsonc", async () 
   assert.ok(config.includes(`"${QUAKE_CRON}"`));
   // The Workers runtime refuses to start if the entry module exports a plain value.
   assert.deepEqual(Object.keys(worker), ["default"]);
+});
+
+test("an earthquake counts from 2 in 中壢 or 3 anywhere in 桃園市", () => {
+  const scope = (intensity, countyIntensity) => {
+    const hit = quakeTrigger({ intensity, countyIntensity });
+    return hit && `${hit.scope} ${hit.level}`;
+  };
+  assert.equal(scope("2級", "2級"), "中壢震度 2級");
+  assert.equal(scope("2級", "4級"), "中壢震度 2級");
+  assert.equal(scope("1級", "3級"), "桃園市最大震度 3級");
+  assert.equal(scope(null, "5弱"), "桃園市最大震度 5弱"); // station missing from the report
+  assert.equal(scope("1級", "2級"), null);
+  assert.equal(scope(null, "2級"), null); // report 082 of 2026-12-02
+  assert.equal(scope(null, null), null);
 });

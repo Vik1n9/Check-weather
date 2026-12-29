@@ -58,6 +58,8 @@ const PREVIEWS = {
 const PREVIEW_QUAKE = {
   id: "preview",
   title: "預覽用地震報告",
+  scope: "中壢震度",
+  level: "3級",
   intensity: "3級",
   countyIntensity: "4級",
   originAt: new Date().toISOString(),
@@ -172,13 +174,15 @@ function renderQuake(shown) {
   const at = new Date(quake.originAt);
   const until = new Date(quake.until);
   text("quakeTitle", quake.title);
-  text("quakeIntensity", quake.intensity);
+  text("quakeScope", quake.scope);
+  text("quakeLevel", quake.level);
+  text("quakeStation", quake.intensity || "報告未列出");
   text("quakeCounty", quake.countyIntensity || "--");
   text("quakeTime", `${fmtDay.format(at)} ${fmtTime.format(at)}`);
   text("quakeMagnitude", quake.magnitude);
   text("quakeDepth", quake.depthKm ? `${quake.depthKm} 公里` : "--");
   text("quakeLocation", quake.location || "--");
-  text("quakeMore", shown.length > 1 ? `2 小時內另有 ${shown.length - 1} 起中壢 2 級以上地震` : "");
+  text("quakeMore", shown.length > 1 ? `2 小時內另有 ${shown.length - 1} 起達警報標準的地震` : "");
   text("quakeUntil", `${fmtTime.format(until)} 自動關閉`);
 
   showQuakeImage(quake.imageUrl);

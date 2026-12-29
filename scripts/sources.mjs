@@ -462,9 +462,12 @@ export async function getWaterStationPOI(name = TARGET_STATION) {
   };
 }
 
-// ---- 地震報告 (earthquakes felt in 中壢) ----------------------------------
+// ---- 地震報告 (earthquakes felt in 中壢 or 桃園市) ----------------------------------
 export const QUAKE_STATION = "中壢"; // 氣象署 has two stations of this name, NCU and NCUH
-export const QUAKE_MIN_INTENSITY = 2; // 震度 there, this level included; weaker ones are ignored
+// Either is enough, the level itself included. The second also covers a 中壢 station
+// that failed, and so is missing from the report, in a strong earthquake.
+export const QUAKE_MIN_INTENSITY = 2; // 震度 at the station
+export const QUAKE_MIN_COUNTY_INTENSITY = 3; // 最大震度 in 桃園市
 export const CWA_QUAKE_LIST_URL = "https://www.cwa.gov.tw/V8/C/E/MOD/EQ_ROW.html";
 export const QUAKE_CRON = "*/5 * * * *"; // as written in wrangler.jsonc
 export const QUAKE_ALERT_MS = 2 * 3600_000; // how long one stays on the dashboard
@@ -510,7 +513,16 @@ export function parseQuakeReport(html, station = QUAKE_STATION, county = TARGET_
   };
 }
 
-// Quakes strong enough at the station that are still to be shown. `previous` is the last
+// What a report is shown for, as { scope, level }; null when it is too weak.
+export function quakeTrigger({ intensity, countyIntensity }) {
+  if (intensity && intensityRank(intensity) >= QUAKE_MIN_INTENSITY)
+    return { scope: `${QUAKE_STATION}震度`, level: intensity };
+  if (countyIntensity && intensityRank(countyIntensity) >= QUAKE_MIN_COUNTY_INTENSITY)
+    return { scope: `${TARGET_COUNTY}最大震度`, level: countyIntensity };
+  return null;
+}
+
+// Quakes strong enough here that are still to be shown. `previous` is the last
 // result: it keeps the time each quake was first seen, from which its display
 // time counts. Reports are read again on every run, as 氣象署 may revise them.
 export async function getQuakes(previous, now = Date.now()) {
@@ -524,9 +536,9 @@ export async function getQuakes(previous, now = Date.now()) {
     if (status === "rejected") {
       complete = false;
       console.error(`[quake] ${reason?.message}`);
-    } else if (parseInt(value.intensity, 10) >= QUAKE_MIN_INTENSITY) { // "5弱" counts as 5
+    } else if (quakeTrigger(value)) {
       const until = items.get(value.id)?.until ?? new Date(now + QUAKE_ALERT_MS).toISOString();
-      items.set(value.id, { ...value, until });
+      items.set(value.id, { ...value, ...quakeTrigger(value), until });
     } else items.delete(value.id);
   }
   return {
