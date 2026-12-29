@@ -1,10 +1,12 @@
-import { evaluateAlert, evaluateWater, RAIN_THRESHOLD } from "./alert.js";
+import { activeQuakes, evaluateAlert, evaluateWater, RAIN_THRESHOLD } from "./alert.js";
 import { tempColor } from "./temp-color.js";
 
-const DATA_POLL_MS = 5 * 60_000; // re-reads the prefetched JSON, not the sources
+const DATA_POLL_MS = 60_000; // re-reads the prefetched JSON, not the sources
+const CODE_POLL_MS = 5 * 60_000; // looks for a newly deployed version
 const IMAGE_MS = 3600_000; // how often images are fetched again
 const TICK_MS = 15_000;
 const STALE_MS = 3 * 3600_000; // past the red-alert horizon the data cannot be trusted
+const QUAKE_LATE_MS = 30 * 60_000; // several of the 5-minute checks missed
 const TREND_DAYS = 7;
 const TREND_GAP_MS = 24 * 3600_000; // no line across longer outages
 
@@ -32,10 +34,11 @@ function ago(ms) {
 
 let data = null;
 let history = [];
+let quakes = null;
 let loadError = "";
 
 // ---- Alert ----------------------------------------------------------------
-// ?alert=yellow|red|severe|unknown|normal|water-yellow|water-red shows a level on demand, to check how
+// ?alert=yellow|red|severe|unknown|normal|water-yellow|water-red|quake shows a level on demand, to check how
 // it looks on the TV. It is always labelled as a preview.
 const PREVIEW = new URLSearchParams(location.search).get("alert");
 const waterAt = (state, level) => ({ state, level, yellow: 2.38, red: 2.88 });
@@ -50,6 +53,18 @@ const PREVIEWS = {
     warnings: [{ name: "豪雨特報", area: "中壢區", severe: true, validTo: new Date(Date.now() + 6 * 3600_000).toISOString() }],
   },
   unknown: { level: "unknown", rainLevel: "unknown", warnings: [], rain3h: null, rain5h: null },
+};
+// A real report picture with an invented 桃園市 intensity.
+const PREVIEW_QUAKE = {
+  id: "preview",
+  title: "預覽用地震報告",
+  intensity: "3級",
+  originAt: new Date().toISOString(),
+  until: new Date(Date.now() + 2 * 3600_000).toISOString(),
+  magnitude: "4.1",
+  depthKm: "14.9",
+  location: "花蓮縣近海",
+  imageUrl: "https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png",
 };
 
 function rainText({ rainLevel, rain3h, rain5h }) {
@@ -71,7 +86,9 @@ function waterText(water) {
 const validity = (w) => (w.validTo ? `至 ${fmtDay.format(new Date(w.validTo))} ${fmtTime.format(new Date(w.validTo))}` : "");
 
 function renderAlert(now) {
-  const alert = PREVIEWS[PREVIEW] || evaluateAlert(data, now);
+  const shown = activeQuakes(PREVIEW === "quake" ? { items: [PREVIEW_QUAKE] } : quakes, closedQuakes, now);
+  renderQuake(shown);
+  const alert = PREVIEWS[PREVIEW] || evaluateAlert(data, now, shown);
   const severe = alert.warnings.filter((w) => w.severe);
   const others = alert.warnings.filter((w) => !w.severe).map((w) => w.name);
   document.body.dataset.level = alert.level;
@@ -93,7 +110,7 @@ function renderAlert(now) {
     detail = [waterText(alert.water), rainText(alert), ...others];
   }
   detail = detail.filter(Boolean).join("　");
-  text("alertTitle", PREVIEWS[PREVIEW] ? `【預覽】${title}` : title);
+  text("alertTitle", PREVIEWS[PREVIEW] || shown[0] === PREVIEW_QUAKE ? `【預覽】${title}` : title);
   text("alertDetail", detail);
   $("alertTitle").classList.toggle("several", severe.length > 1);
 
@@ -103,6 +120,73 @@ function renderAlert(now) {
   $("rain5Tile").classList.toggle("over", alert.rain3h > RAIN_THRESHOLD);
   $("rain5Tile").classList.toggle("near", alert.rainLevel === "yellow");
 }
+
+// ---- Earthquake pop-up ----------------------------------------------------
+// Closing it ends the alert on this screen, background included. Remembered
+// across reloads, so an update of the page does not bring it back.
+const CLOSED_KEY = "closedQuakes";
+let closedQuakes = [];
+try {
+  closedQuakes = JSON.parse(localStorage.getItem(CLOSED_KEY)) || [];
+} catch { /* storage unavailable: remembered until the next reload */ }
+
+let shownQuakes = [];
+
+function closeQuake() {
+  closedQuakes = [...closedQuakes, ...shownQuakes.map((q) => q.id)].slice(-50);
+  try {
+    // The preview must open again next time.
+    localStorage.setItem(CLOSED_KEY, JSON.stringify(closedQuakes.filter((id) => id !== PREVIEW_QUAKE.id)));
+  } catch { /* as above */ }
+  tick();
+}
+
+// Loads a report picture once; a failed one again after a minute, as the picture
+// can appear later than the report.
+let quakeImage = { url: null, failedAt: NaN };
+
+function showQuakeImage(url) {
+  const img = $("quakeImage");
+  const show = (ok) => { img.hidden = !ok; $("quakeFallback").hidden = ok; };
+  if (!url) return show(false);
+  if (quakeImage.url === url && !(Date.now() - quakeImage.failedAt >= 60_000)) return;
+  if (quakeImage.url !== url) show(true);
+  quakeImage = { url, failedAt: NaN };
+  img.onload = () => show(true);
+  img.onerror = () => {
+    quakeImage.failedAt = Date.now();
+    show(false);
+  };
+  img.src = `${url}?t=${Date.now()}`;
+}
+
+function renderQuake(shown) {
+  shownQuakes = shown;
+  const box = $("quake");
+  const wasHidden = box.hidden;
+  box.hidden = !shown.length;
+  if (!shown.length) return;
+
+  const [quake] = shown;
+  const at = new Date(quake.originAt);
+  const until = new Date(quake.until);
+  text("quakeTitle", quake.title);
+  text("quakeIntensity", quake.intensity);
+  text("quakeTime", `${fmtDay.format(at)} ${fmtTime.format(at)}`);
+  text("quakeMagnitude", quake.magnitude);
+  text("quakeDepth", quake.depthKm ? `${quake.depthKm} 公里` : "--");
+  text("quakeLocation", quake.location || "--");
+  text("quakeMore", shown.length > 1 ? `2 小時內另有 ${shown.length - 1} 起桃園市 2 級以上地震` : "");
+  text("quakeUntil", `${fmtTime.format(until)} 自動關閉`);
+
+  showQuakeImage(quake.imageUrl);
+  if (wasHidden) $("quakeClose").focus(); // Enter closes it; Escape always does
+}
+
+$("quakeClose").addEventListener("click", closeQuake);
+addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("quake").hidden) closeQuake();
+});
 
 // ---- Clock and data age ---------------------------------------------------
 function renderStatus(now) {
@@ -119,8 +203,9 @@ function renderStatus(now) {
   const times = [Date.parse(data.generatedAt), Date.parse(data.warnings?.checkedAt)].filter(Number.isFinite);
   const age = now - Math.min(...times);
   const stale = !times.length || age > STALE_MS || !data.warnings;
-  el.classList.toggle("stale", stale);
-  el.textContent = `${stale ? "資料過舊，警示可能漏報・" : ""}更新於 ${times.length ? ago(age) : "--"}`;
+  const quakeLate = !(now - Date.parse(quakes?.checkedAt) < QUAKE_LATE_MS);
+  el.classList.toggle("stale", stale || quakeLate);
+  el.textContent = `${stale ? "資料過舊，警示可能漏報・" : quakeLate ? "地震偵測中斷・" : ""}更新於 ${times.length ? ago(age) : "--"}`;
 }
 
 // ---- Weather --------------------------------------------------------------
@@ -142,11 +227,11 @@ function renderWeather(weather) {
   text("weatherObserved", weather?.observedAt ? `觀測 ${weather.observedAt}` : "無資料");
 }
 
-// True when an image is due: a new hour has begun, or it is not showing.
-function imageDue(img) {
-  const hour = String(Math.floor(Date.now() / IMAGE_MS));
-  if (img.dataset.hour === hour && img.naturalWidth) return false;
-  img.dataset.hour = hour;
+// True when an image is due: its version changed (by default: a new hour has
+// begun), or it is not showing.
+function imageDue(img, version = String(Math.floor(Date.now() / IMAGE_MS))) {
+  if (img.dataset.version === version && img.naturalWidth) return false;
+  img.dataset.version = version;
   return true;
 }
 
@@ -191,17 +276,31 @@ function renderWater(water) {
     ? waterChartSvg(chart)
     : `<p class="empty">水位剖面資料暫時無法取得</p>`;
 
+  renderCamera(water);
+}
+
+// The still saved with the hourly run. If there is none (the camera was out of the
+// server's reach, or on GitHub Pages), the browser loads the camera itself, hourly.
+function renderCamera(water) {
   const img = $("waterShot");
-  const show = (ok) => { img.hidden = !ok; $("waterShotFallback").hidden = ok; };
-  if (water?.imageUrl) {
-    if (imageDue(img)) {
-      img.onload = () => show(true);
-      img.onerror = () => show(false);
-      img.src = `${water.imageUrl}${water.imageUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
-    }
-  } else {
-    show(false);
-  }
+  const show = (ok, label = "") => {
+    img.hidden = !ok;
+    $("waterShotFallback").hidden = ok;
+    text("waterShotTime", label);
+  };
+  if (!water?.imageUrl) return show(false);
+  if (!imageDue(img, water.snapshotAt ?? undefined)) return;
+
+  const loadDirect = () => {
+    img.onload = () => show(true);
+    img.onerror = () => show(false);
+    img.src = `${water.imageUrl}${water.imageUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
+  };
+  if (!water.snapshotAt) return loadDirect();
+  const at = new Date(water.snapshotAt);
+  img.onload = () => show(true, `截圖 ${fmtDay.format(at)} ${fmtTime.format(at)}`);
+  img.onerror = loadDirect;
+  img.src = `./data/camera.jpg?t=${encodeURIComponent(water.snapshotAt)}`;
 }
 
 // The official-style 水位剖面圖 (cross-section): gray banks framing a channel,
@@ -327,6 +426,8 @@ function tick() {
 }
 
 async function load() {
+  // On its own: an earthquake must show even if the other data fails.
+  quakes = await getJson("./data/quakes.json").catch(() => quakes);
   try {
     data = await getJson("./data/summary.json");
     history = await getJson("./data/water-history.json").catch(() => history);
@@ -372,6 +473,6 @@ async function reloadIfUpdated() {
 load();
 reloadIfUpdated();
 setInterval(load, DATA_POLL_MS);
-setInterval(reloadIfUpdated, DATA_POLL_MS);
+setInterval(reloadIfUpdated, CODE_POLL_MS);
 window.dashboardStarted = true; // stops the recovery timer in index.html
 setInterval(tick, TICK_MS);

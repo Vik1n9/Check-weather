@@ -462,6 +462,86 @@ export async function getWaterStationPOI(name = TARGET_STATION) {
   };
 }
 
+// ---- 地震報告 (earthquakes felt in 桃園市) ----------------------------------
+export const QUAKE_MIN_INTENSITY = 2; // 桃園市最大震度, this level included; weaker ones are ignored
+export const CWA_QUAKE_LIST_URL = "https://www.cwa.gov.tw/V8/C/E/MOD/EQ_ROW.html";
+export const QUAKE_CRON = "*/5 * * * *"; // as written in wrangler.jsonc
+export const QUAKE_ALERT_MS = 2 * 3600_000; // how long one stays on the dashboard
+
+// The latest reports, newest first. The page name carries 民國年, report number and
+// origin time: EQ115083-1221-172337.html. The number may be assigned later, so the
+// id is the origin time alone.
+export function parseQuakeList(html) {
+  const names = new Set(String(html).match(/\/V8\/C\/E\/EQ\/EQ\d{6}-\d{4}-\d{6}\.html/g));
+  if (!names.size) throw new Error("地震列表格式改變，找不到任何地震報告");
+  return [...names].map((path) => {
+    const [year, mo, d, h, mi, s] = path
+      .match(/EQ(\d{3})\d{3}-(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/).slice(1).map(Number);
+    const originAt = new Date(Date.UTC(year + 1911, mo - 1, d, h - 8, mi, s)).toISOString();
+    return { id: originAt, originAt, url: `https://www.cwa.gov.tw${path}` };
+  });
+}
+
+// One report page. `intensity` is null when the quake was not felt in the county.
+export function parseQuakeReport(html, county = TARGET_COUNTY) {
+  const page = String(html);
+  const pick = (pattern) => page.match(pattern)?.[1].trim() ?? null;
+  const magnitude = pick(/芮氏規模：\s*([\d.]+)/);
+  if (!magnitude || !page.includes("地區最大震度")) throw new Error("地震報告格式改變，讀不到規模或震度");
+  return {
+    title: pick(/<h3[^>]*>([^<]*地震報告)<\/h3>/) ?? "地震報告",
+    intensity: pick(new RegExp(`${county}地區最大震度\\s*([^<\\s]+)`)),
+    magnitude,
+    depthKm: pick(/地震深度：\s*([\d.]+)/),
+    location: pick(/即在[^<]*?位於([^<]+)</),
+    // 地震報告圖: map, parameters and intensities on one 1280×960 picture.
+    imageUrl: pick(/property="og:image" content="(https:\/\/www\.cwa\.gov\.tw\/Data\/earthquake\/[^"]+)"/),
+  };
+}
+
+// Quakes strong enough in the county that are still to be shown. `previous` is the last
+// result: it keeps the time each quake was first seen, from which its display
+// time counts. Reports are read again on every run, as 氣象署 may revise them.
+export async function getQuakes(previous, now = Date.now()) {
+  const recent = parseQuakeList(await fetchText(CWA_QUAKE_LIST_URL))
+    .filter((q) => now - Date.parse(q.originAt) < QUAKE_ALERT_MS);
+  const results = await Promise.allSettled(recent.map(async (q) => ({ ...q, ...parseQuakeReport(await fetchText(q.url)) })));
+
+  const items = new Map((previous?.items ?? []).map((q) => [q.id, q]));
+  let complete = true;
+  for (const { status, value, reason } of results) {
+    if (status === "rejected") {
+      complete = false;
+      console.error(`[quake] ${reason?.message}`);
+    } else if (parseInt(value.intensity, 10) >= QUAKE_MIN_INTENSITY) { // "5弱" counts as 5
+      const until = items.get(value.id)?.until ?? new Date(now + QUAKE_ALERT_MS).toISOString();
+      items.set(value.id, { ...value, until });
+    } else items.delete(value.id);
+  }
+  return {
+    items: [...items.values()].filter((q) => Date.parse(q.until) > now).sort((a, b) => b.id.localeCompare(a.id)),
+    // Unchanged after an unreadable report, so the page notices if that lasts.
+    checkedAt: complete ? new Date(now).toISOString() : previous?.checkedAt ?? null,
+  };
+}
+
+// One still from the station camera. `?live=1` may answer with an endless stream,
+// so both time and type are checked. Throws when there is no usable image.
+export async function getCameraSnapshot(url) {
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(10_000),
+    headers: { "User-Agent": "Mozilla/5.0 watcher local dashboard" },
+  });
+  const type = response.headers.get("Content-Type") || "";
+  if (!response.ok || !/^image\/(jpeg|png|webp|gif)\b/i.test(type)) {
+    await response.body?.cancel();
+    throw new Error(`camera answered ${response.status} ${type || "without a type"}`);
+  }
+  const body = await response.arrayBuffer();
+  if (!body.byteLength) throw new Error("camera answered an empty image");
+  return { type, body };
+}
+
 // ---- River-stage cross-section (水位圖, D3_reservior_mountain.aspx) ---------
 // The detail page embeds every value the official 剖面圖 draws as plain inline
 // JS: config1.* for the banks / alert levels / current reading, and var arrays

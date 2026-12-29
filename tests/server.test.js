@@ -15,8 +15,14 @@ import {
   parseTaipeiTime,
   appendWaterHistory,
   readScriptVar,
+  getQuakes,
+  QUAKE_CRON,
+  parseQuakeList,
+  parseQuakeReport,
+  getCameraSnapshot,
 } from "../scripts/sources.mjs";
-import { evaluateAlert } from "../docs/alert.js";
+import { activeQuakes, evaluateAlert } from "../docs/alert.js";
+import * as worker from "../worker/index.js";
 import { tempColor } from "../docs/temp-color.js";
 
 test("parseWaterRows extracts stream, station and bank heights from a row", () => {
@@ -365,4 +371,109 @@ test("index.html reloads until app.js has started, but not while the site is dow
   assert.deepEqual(await run(undefined, async () => { throw new Error("offline"); }), { reloads: 0, stopped: false });
   assert.deepEqual(await run(true, async () => ({ ok: true })), { reloads: 0, stopped: true });
   assert.match(await read("app.js"), /^window\.dashboardStarted = true;/m);
+});
+
+test("getCameraSnapshot accepts stills and rejects streams, errors and empty bodies", async (t) => {
+  const answer = (body, type, status = 200) =>
+    t.mock.method(globalThis, "fetch", async () => new Response(body, { status, headers: { "Content-Type": type } }));
+  answer("jpeg-bytes", "image/jpeg");
+  const shot = await getCameraSnapshot("https://camera.test/");
+  assert.equal(shot.type, "image/jpeg");
+  assert.equal(shot.body.byteLength, 10);
+  for (const [body, type, status] of [
+    ["x", "multipart/x-mixed-replace; boundary=f"],
+    ["<html>", "text/html"],
+    ["x", "image/jpeg", 503],
+    ["", "image/jpeg"],
+  ]) {
+    answer(body, type, status);
+    await assert.rejects(getCameraSnapshot("https://camera.test/"), /camera answered/);
+  }
+});
+
+const quakePath = "/V8/C/E/EQ/EQ115083-1221-172337.html"; // 2026-12-21 17:23:37 in Taipei
+const quakePage = (counties) => `
+  <meta property="og:image" content="https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png" />
+  <h3 class="yellow-dot-title">第 083 號顯著有感地震報告</h3>
+  <span>即在花蓮縣政府北北東方  33.1  公里 ，位於花蓮縣近海</span>
+  <li><i></i>地震深度：14.9公里</li><li><i></i>芮氏規模：4.1</li>
+  ${counties.map(([name, level]) => `<a href="#c">${name}地區最大震度 ${level}</a>`).join("")}`;
+
+test("earthquake list and report pages are parsed, and a changed format is an error", () => {
+  assert.deepEqual(parseQuakeList(`<a href="${quakePath}"></a><a href="${quakePath}"></a>`), [{
+    id: "2026-12-21T09:23:37.000Z",
+    originAt: "2026-12-21T09:23:37.000Z",
+    url: `https://www.cwa.gov.tw${quakePath}`,
+  }]);
+  assert.deepEqual(parseQuakeReport(quakePage([["宜蘭縣", "4級"], ["桃園市", "5弱"]])), {
+    title: "第 083 號顯著有感地震報告",
+    intensity: "5弱",
+    magnitude: "4.1",
+    depthKm: "14.9",
+    location: "花蓮縣近海",
+    imageUrl: "https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png",
+  });
+  assert.equal(parseQuakeReport(quakePage([["宜蘭縣", "4級"]])).intensity, null);
+  assert.throws(() => parseQuakeList("<html></html>"), /格式改變/);
+  assert.throws(() => parseQuakeReport("<html></html>"), /格式改變/);
+});
+
+test("getQuakes keeps a local earthquake for two hours from when it was first seen", async (t) => {
+  const origin = Date.parse("2026-12-21T09:23:37Z");
+  const minutes = (m) => origin + m * 60_000;
+  let time = 0; // moves fetchText's cache on between runs
+  t.mock.method(Date, "now", () => origin + (time += 3600_000));
+  t.mock.method(console, "error", () => {});
+  let report = quakePage([["桃園市", "2級"]]);
+  t.mock.method(globalThis, "fetch", async (url) =>
+    url.endsWith("EQ_ROW.html") ? new Response(`<a href="${quakePath}">`)
+    : report ? new Response(report)
+    : new Response("", { status: 503 }));
+
+  const first = await getQuakes(null, minutes(6));
+  assert.equal(first.items[0].intensity, "2級");
+  assert.equal(first.items[0].until, new Date(minutes(126)).toISOString());
+
+  report = quakePage([["桃園市", "3級"]]); // revised: new intensity, same end
+  const revised = await getQuakes(first, minutes(11));
+  assert.equal(revised.items[0].intensity, "3級");
+  assert.equal(revised.items[0].until, first.items[0].until);
+
+  report = null; // unreadable: kept, and checkedAt shows the check did not succeed
+  const failed = await getQuakes(revised, minutes(16));
+  assert.equal(failed.items.length, 1);
+  assert.equal(failed.checkedAt, revised.checkedAt);
+
+  report = quakePage([["桃園市", "3級"]]);
+  assert.equal((await getQuakes(revised, minutes(125))).items.length, 1);
+  assert.equal((await getQuakes(revised, minutes(127))).items.length, 0);
+  assert.equal((await getQuakes(null, minutes(121))).items.length, 0); // seen too late
+
+  const shown = async (level) => {
+    report = quakePage([["宜蘭縣", "4級"], ["桃園市", level]]);
+    return (await getQuakes(null, minutes(6))).items.length;
+  };
+  assert.deepEqual([await shown("1級"), await shown("2級"), await shown("5弱"), await shown("7級")], [0, 1, 1, 1]);
+  report = quakePage([["桃園市", "1級"]]);
+  assert.equal((await getQuakes(revised, minutes(16))).items.length, 0); // revised down
+
+  report = quakePage([["宜蘭縣", "4級"]]);
+  assert.equal((await getQuakes(null, minutes(6))).items.length, 0); // not felt in 桃園市
+});
+
+test("an earthquake turns the dashboard severe until it ends or is closed", () => {
+  const now = Date.parse("2026-12-21T10:00:00Z");
+  const quakes = { items: [{ id: "a", until: "2026-12-21T11:30:00Z", intensity: "3級", magnitude: "4.1", location: "花蓮縣近海" }] };
+  const level = (closed, at) => evaluateAlert({}, at, activeQuakes(quakes, closed, at)).level;
+  assert.equal(level([], now), "severe");
+  assert.equal(level(["a"], now), "unknown");
+  assert.equal(level([], Date.parse("2026-12-21T11:31:00Z")), "unknown");
+  assert.deepEqual(activeQuakes(null), []);
+});
+
+test("the earthquake trigger is the one configured in wrangler.jsonc", async () => {
+  const config = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf-8");
+  assert.ok(config.includes(`"${QUAKE_CRON}"`));
+  // The Workers runtime refuses to start if the entry module exports a plain value.
+  assert.deepEqual(Object.keys(worker), ["default"]);
 });
