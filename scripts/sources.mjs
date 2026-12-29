@@ -782,7 +782,8 @@ export function parseTaipeiTime(label = "") {
 
 // `severe` marks what turns the dashboard to its highest alert: 豪雨 or above,
 // 大雷雨, any 陸上強風 signal, and any typhoon warning still in force. Everything
-// else in force for the township is listed without changing the background.
+// else in force for the township is listed; of those, only 大雨特報 changes the
+// background (to red, see docs/alert.js).
 export function parseWarnings(contentScript, townScript) {
   const active = readScriptVar(contentScript, "WarnAll");
   const towns = readScriptVar(townScript, "WarnTown");

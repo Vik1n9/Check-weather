@@ -2,7 +2,8 @@
 //
 //   severe   豪雨以上／大雷雨／陸上強風／颱風警報 in force for the area,
 //            or an earthquake of 震度 2 or more in 中壢 or 3 or more in 桃園市 (for 2 hours or until closed)
-//   red      rain probability above the threshold within the next 3 hours,
+//   red      大雨特報 in force for the area,
+//            or rain probability above the threshold within the next 3 hours,
 //            or 新街溪 at or above its 紅色警戒 level
 //   yellow   … within the next 5 hours, or at or above 黃色警戒
 //   unknown  no forecast covering the next 5 hours, so "no alert" cannot be claimed
@@ -46,6 +47,9 @@ export function activeQuakes(quakes, closed = [], now = Date.now()) {
   return (quakes?.items || []).filter((q) => Date.parse(q.until) > now && !closed.includes(q.id));
 }
 
+// 大雨特報, one step below the severe 豪雨 levels of the same warning (W26).
+export const isHeavyRain = (w) => !w.severe && /^W26\b/.test(w.code);
+
 const quakeWarning = (q) => ({
   name: `地震報告（${q.scope} ${q.level}）`,
   area: [`規模 ${q.magnitude}`, q.location].filter(Boolean).join("，"),
@@ -74,7 +78,7 @@ export function evaluateAlert(data, now = Date.now(), quakes = []) {
   return {
     level:
       warnings.some((w) => w.severe) ? "severe"
-      : either("red") ? "red"
+      : warnings.some(isHeavyRain) || either("red") ? "red"
       : either("yellow") ? "yellow"
       : rainLevel,
     rainLevel,
