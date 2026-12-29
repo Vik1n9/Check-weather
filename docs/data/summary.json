@@ -1,7 +1,7 @@
 {
   "weather": {
     "station": "農工中心",
-    "observedAt": "12/30 (三) 05:00",
+    "observedAt": "12/30 (三) 06:00",
     "current": {
       "temperatureC": "17",
       "apparentTemperatureC": "18",
@@ -17,7 +17,7 @@
     },
     "rainSlots": [
       {
-        "start": "2026-12-29T22:00:00.000Z",
+        "start": "2026-12-29T23:00:00.000Z",
         "end": "2026-12-30T01:00:00.000Z",
         "pop": 20
       },
@@ -135,6 +135,11 @@
         "start": "2027-01-01T19:00:00.000Z",
         "end": "2027-01-01T22:00:00.000Z",
         "pop": 40
+      },
+      {
+        "start": "2027-01-01T22:00:00.000Z",
+        "end": "2027-01-02T01:00:00.000Z",
+        "pop": 60
       }
     ],
     "source": "https://www.cwa.gov.tw/Data/js/3hr/ChartData_3hr_R_AgriM.js"
@@ -143,22 +148,22 @@
     "found": true,
     "station": "新街橋",
     "stream": "新街溪",
-    "level": "0.75m",
+    "level": "0.74m",
     "bankHeight": "3.88m",
-    "observedAt": "2026-12-30 06:10:00",
-    "observedAtIso": "2026-12-29T22:10:00.000Z",
+    "observedAt": "2026-12-30 06:50:00",
+    "observedAtIso": "2026-12-29T22:50:00.000Z",
     "lat": "24.9628",
     "lon": "121.23013",
     "imageUrl": "https://video3.wrbtycg.tw/node/image/6a183cd6-4b89-42e2-8bbf-6272fdbb8acb?live=1",
     "chart": {
       "station": "新街橋",
-      "absoluteHeightM": 124.64,
-      "currentLevelM": 0.75,
+      "absoluteHeightM": 124.63,
+      "currentLevelM": 0.74,
       "leftBankM": 4.25,
       "rightBankM": 3.88,
       "redAlertM": 2.88,
       "yellowAlertM": 2.38,
-      "observedAt": "2026-12-30 06:10:00",
+      "observedAt": "2026-12-30 06:50:00",
       "found": true,
       "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
     },
@@ -166,14 +171,23 @@
     "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
   },
   "warnings": {
-    "items": [],
-    "checkedAt": "2026-12-29T22:15:39.676Z",
+    "items": [
+      {
+        "code": "W27",
+        "name": "濃霧特報",
+        "area": "中壢區",
+        "severe": false,
+        "issuedAt": "2026-12-29T22:30:00.000Z",
+        "validTo": "2026-12-30T01:00:00.000Z"
+      }
+    ],
+    "checkedAt": "2026-12-29T23:02:37.257Z",
     "source": "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js"
   },
-  "generatedAt": "2026-12-29T22:15:48.933Z",
-  "generatedAtTaipei": "2026/12/30 06:15",
+  "generatedAt": "2026-12-29T23:02:44.905Z",
+  "generatedAtTaipei": "2026/12/30 07:02",
   "radar": {
-    "observedAt": "2026/12/30 06:00",
+    "observedAt": "2026/12/30 06:50",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
