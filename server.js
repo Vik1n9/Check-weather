@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { getWeather, getRiverStation, getRadar } from "./scripts/sources.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const publicDir = path.resolve(__dirname, process.env.SITE_DIR || "docs");
+const publicDir = path.resolve(__dirname, process.env.SITE_DIR || "docs"); // DEMO-ONLY: SITE_DIR
 const port = Number(process.env.PORT || 4173);
 
 function setCors(res) {

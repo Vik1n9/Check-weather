@@ -160,3 +160,29 @@ npm run demo
 ```bash
 npm run demo:build && npx wrangler deploy -c wrangler.demo.jsonc
 ```
+
+### 移除測試頁面（預定）
+
+測試頁面是**暫時的**：正式版部署上線並測試正常後，就會移除「測試」按鈕與整個測試頁面。
+測試程式刻意與正式版分開，因此移除時不影響警報判斷、資料抓取與正式看板的畫面。
+
+**移除條件**：正式看板 https://dashboard.voriens.dev/ 部署後運作正常，且上列五個分類都已測試過。
+
+**移除步驟**
+
+1. 若曾部署測試站台，先刪除它。這一步要在刪除設定檔之前做：
+   `npx wrangler delete -c wrangler.demo.jsonc`（只會刪除 `check-weather-demo`，不是正式的 `check-weather`）。
+2. 刪除測試專用檔案：
+   `git rm -r demo scripts/build-demo.mjs tests/demo.test.js wrangler.demo.jsonc`，並刪除本機的 `out/`。
+3. 還原共用檔案中的測試專用內容。程式碼內以 `DEMO-ONLY` 標示，可用 `git grep -n DEMO-ONLY` 找出：
+   - `docs/app.js`：刪除最後的 `DEMO-ONLY` 註解與 `export { load };`。
+   - `server.js`：`publicDir` 改回 `path.join(__dirname, "docs")`，並刪除檔案開頭的 `SITE_DIR` 說明。
+   - `package.json`：刪除 `demo:build` 與 `demo` 兩個指令。
+   - `.gitignore`：刪除 `out/`。
+   - `README.md`：刪除本章、「警示規則」中指向本章的一行，以及「架構」中的測試檔案與 `SITE_DIR` 說明。
+4. 確認已清乾淨：`npm test` 全部通過，且
+   `git grep -nE "DEMO-ONLY|SITE_DIR|demoPanel|build-demo|wrangler\.demo"` 沒有任何輸出。
+5. commit 後 push 到 GitHub 的 `main`，即自動部署。看板約 5 分鐘內會自動重新載入一次。
+
+舊的 `?alert=` 預覽網址不需要恢復：它會讓正式看板顯示假警報，已在加入測試頁面時移除。
+日後若要再次測試，可從 git 歷史取回 `demo/`。
