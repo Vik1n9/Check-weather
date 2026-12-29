@@ -6,7 +6,7 @@
 
 | 站台 | 資料更新 | 用途 |
 |---|---|---|
-| Cloudflare Workers（自訂 `.dev` 網域） | Cron Trigger 每小時 | **電視看板** |
+| **https://dashboard.voriens.dev/**（Cloudflare Workers） | Cron Trigger 每小時 | **電視看板** |
 | [GitHub Pages](https://vik1n9.github.io/Check-weather/) | GitHub Actions，設定每小時，但可能延遲數小時 | 過渡／備用 |
 
 GitHub 排程為盡力而為：2026-12 設定為每 2 小時，實測間隔約 5–9 小時，不適合用來判斷 3 小時內的警示。
@@ -16,17 +16,13 @@ GitHub 排程為盡力而為：2026-12 設定為每 2 小時，實測間隔約 5
 1. Cloudflare 主控台 → **Workers & Pages → Create application → GitHub**，選擇本 repo。
    名稱須為 `check-weather`（與 `wrangler.jsonc` 一致），部署指令 `npx wrangler deploy`，不需要建置指令。
    KV 儲存空間會在首次部署時自動建立。之後 push 到 `main` 即自動部署。
-2. 開啟 `https://check-weather.<帳號>.workers.dev`。首次先顯示 repo 內的舊資料，約 5 分鐘內換成最新資料。
-3. 綁定網域：網域的 DNS 須由 Cloudflare 代管。在 `wrangler.jsonc` 加入下列設定後 push，憑證會自動簽發：
-
-   ```jsonc
-   "routes": [{ "pattern": "weather.example.dev", "custom_domain": true }]
-   ```
+   須使用代管 `voriens.dev` 的同一個 Cloudflare 帳號，網域 `dashboard.voriens.dev` 才能自動綁定（設定在 `wrangler.jsonc` 的 `routes`）。
+2. 開啟 https://dashboard.voriens.dev/ 。憑證簽發可能需要幾分鐘；首次先顯示 repo 內的舊資料，約 5 分鐘內換成最新資料。
 
 電視端以 Edge 全螢幕開啟（`Alt+F4` 結束）：
 
 ```
-msedge --kiosk https://weather.example.dev/ --edge-kiosk-type=fullscreen
+msedge --kiosk https://dashboard.voriens.dev/ --edge-kiosk-type=fullscreen
 ```
 
 頁面每 5 分鐘檢查一次新資料，圖片每小時重抓。版面以 1920×1080 設計並隨視窗等比縮放，
