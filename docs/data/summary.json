@@ -1,54 +1,182 @@
 {
   "weather": {
     "station": "農工中心",
-    "observedAt": "12/29 (二) 16:00",
+    "observedAt": "12/29 (二) 23:00",
     "current": {
       "temperatureC": "16",
-      "apparentTemperatureC": "16",
-      "humidityPercent": "95",
-      "hourlyRainMm": "2.0",
+      "apparentTemperatureC": "17",
+      "humidityPercent": "97",
+      "hourlyRainMm": "1.0",
       "sunrise": "06:39",
       "sunset": "17:15"
     },
     "today": {
-      "highC": 18,
+      "highC": 17,
       "lowC": 16,
       "rainProbabilityPercent": 90
     },
+    "rainSlots": [
+      {
+        "start": "2026-12-29T15:00:00.000Z",
+        "end": "2026-12-29T16:00:00.000Z",
+        "pop": 90
+      },
+      {
+        "start": "2026-12-29T16:00:00.000Z",
+        "end": "2026-12-29T19:00:00.000Z",
+        "pop": 20
+      },
+      {
+        "start": "2026-12-29T19:00:00.000Z",
+        "end": "2026-12-29T22:00:00.000Z",
+        "pop": 20
+      },
+      {
+        "start": "2026-12-29T22:00:00.000Z",
+        "end": "2026-12-30T01:00:00.000Z",
+        "pop": 20
+      },
+      {
+        "start": "2026-12-30T01:00:00.000Z",
+        "end": "2026-12-30T04:00:00.000Z",
+        "pop": 20
+      },
+      {
+        "start": "2026-12-30T04:00:00.000Z",
+        "end": "2026-12-30T07:00:00.000Z",
+        "pop": 20
+      },
+      {
+        "start": "2026-12-30T07:00:00.000Z",
+        "end": "2026-12-30T10:00:00.000Z",
+        "pop": 30
+      },
+      {
+        "start": "2026-12-30T10:00:00.000Z",
+        "end": "2026-12-30T13:00:00.000Z",
+        "pop": 30
+      },
+      {
+        "start": "2026-12-30T13:00:00.000Z",
+        "end": "2026-12-30T16:00:00.000Z",
+        "pop": 20
+      },
+      {
+        "start": "2026-12-30T16:00:00.000Z",
+        "end": "2026-12-30T19:00:00.000Z",
+        "pop": 10
+      },
+      {
+        "start": "2026-12-30T19:00:00.000Z",
+        "end": "2026-12-30T22:00:00.000Z",
+        "pop": 10
+      },
+      {
+        "start": "2026-12-30T22:00:00.000Z",
+        "end": "2026-12-31T01:00:00.000Z",
+        "pop": 10
+      },
+      {
+        "start": "2026-12-31T01:00:00.000Z",
+        "end": "2026-12-31T04:00:00.000Z",
+        "pop": 10
+      },
+      {
+        "start": "2026-12-31T04:00:00.000Z",
+        "end": "2026-12-31T07:00:00.000Z",
+        "pop": 10
+      },
+      {
+        "start": "2026-12-31T07:00:00.000Z",
+        "end": "2026-12-31T10:00:00.000Z",
+        "pop": 10
+      },
+      {
+        "start": "2026-12-31T10:00:00.000Z",
+        "end": "2026-12-31T13:00:00.000Z",
+        "pop": 10
+      },
+      {
+        "start": "2026-12-31T13:00:00.000Z",
+        "end": "2026-12-31T16:00:00.000Z",
+        "pop": 40
+      },
+      {
+        "start": "2026-12-31T16:00:00.000Z",
+        "end": "2026-12-31T19:00:00.000Z",
+        "pop": 70
+      },
+      {
+        "start": "2026-12-31T19:00:00.000Z",
+        "end": "2026-12-31T22:00:00.000Z",
+        "pop": 70
+      },
+      {
+        "start": "2026-12-31T22:00:00.000Z",
+        "end": "2027-01-01T01:00:00.000Z",
+        "pop": 50
+      },
+      {
+        "start": "2027-01-01T01:00:00.000Z",
+        "end": "2027-01-01T04:00:00.000Z",
+        "pop": 20
+      },
+      {
+        "start": "2027-01-01T04:00:00.000Z",
+        "end": "2027-01-01T07:00:00.000Z",
+        "pop": 20
+      },
+      {
+        "start": "2027-01-01T07:00:00.000Z",
+        "end": "2027-01-01T10:00:00.000Z",
+        "pop": 20
+      },
+      {
+        "start": "2027-01-01T10:00:00.000Z",
+        "end": "2027-01-01T13:00:00.000Z",
+        "pop": 20
+      }
+    ],
     "source": "https://www.cwa.gov.tw/Data/js/3hr/ChartData_3hr_R_AgriM.js"
-  },
-  "radar": {
-    "observedAt": "2026/12/29 17:00",
-    "caption": "無地形，臺灣鄰近區域，靜止圖",
-    "imageFile": "radar.png",
-    "imageUrl": null,
-    "source": "https://www.cwa.gov.tw/Data/js/obs_img/Observe_radar.js"
   },
   "water": {
     "found": true,
     "station": "新街橋",
     "stream": "新街溪",
-    "level": "0.79m",
+    "level": "0.8m",
     "bankHeight": "3.88m",
-    "observedAt": "2026-12-29 17:10:00",
+    "observedAt": "2026-12-29 23:50:00",
+    "observedAtIso": "2026-12-29T15:50:00.000Z",
     "lat": "24.9628",
     "lon": "121.23013",
     "imageUrl": "https://video3.wrbtycg.tw/node/image/6a183cd6-4b89-42e2-8bbf-6272fdbb8acb?live=1",
     "chart": {
       "station": "新街橋",
-      "absoluteHeightM": 124.68,
-      "currentLevelM": 0.79,
+      "absoluteHeightM": 124.69,
+      "currentLevelM": 0.8,
       "leftBankM": 4.25,
       "rightBankM": 3.88,
       "redAlertM": 2.88,
       "yellowAlertM": 2.38,
-      "observedAt": "2026-12-29 17:10:00",
+      "observedAt": "2026-12-29 23:50:00",
       "found": true,
       "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
     },
     "liveUrl": "https://winfo.tycg.gov.tw/tysafep/Default.aspx",
     "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
   },
-  "generatedAt": "2026-12-29T09:16:33.231Z",
-  "generatedAtTaipei": "2026/12/29 17:16"
+  "warnings": {
+    "items": [],
+    "checkedAt": "2026-12-29T15:58:39.908Z",
+    "source": "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js"
+  },
+  "generatedAt": "2026-12-29T15:58:49.417Z",
+  "generatedAtTaipei": "2026/12/29 23:58",
+  "radar": {
+    "observedAt": "2026/12/29 23:40",
+    "caption": "無地形，臺灣鄰近區域，靜止圖",
+    "imageFile": "radar.png",
+    "imageUrl": null,
+    "source": "https://www.cwa.gov.tw/Data/js/obs_img/Observe_radar.js"
+  }
 }
