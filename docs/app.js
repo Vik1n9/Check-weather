@@ -38,38 +38,6 @@ let quakes = null;
 let loadError = "";
 
 // ---- Alert ----------------------------------------------------------------
-// ?alert=yellow|red|severe|unknown|normal|water-yellow|water-red|quake shows a level on demand, to check how
-// it looks on the TV. It is always labelled as a preview.
-const PREVIEW = new URLSearchParams(location.search).get("alert");
-const waterAt = (state, level) => ({ state, level, yellow: 2.38, red: 2.88 });
-const PREVIEWS = {
-  "water-yellow": { level: "yellow", rainLevel: "normal", warnings: [], rain3h: 20, rain5h: 30, water: waterAt("yellow", 2.45) },
-  "water-red": { level: "red", rainLevel: "normal", warnings: [], rain3h: 20, rain5h: 30, water: waterAt("red", 2.95) },
-  normal: { level: "normal", rainLevel: "normal", warnings: [], rain3h: 20, rain5h: 30 },
-  yellow: { level: "yellow", rainLevel: "yellow", warnings: [], rain3h: 60, rain5h: 90 },
-  red: { level: "red", rainLevel: "red", warnings: [], rain3h: 90, rain5h: 90 },
-  severe: {
-    level: "severe", rainLevel: "red", rain3h: 90, rain5h: 90,
-    warnings: [{ name: "豪雨特報", area: "中壢區", severe: true, validTo: new Date(Date.now() + 6 * 3600_000).toISOString() }],
-  },
-  unknown: { level: "unknown", rainLevel: "unknown", warnings: [], rain3h: null, rain5h: null },
-};
-// A real report picture with invented 桃園市 intensities.
-const PREVIEW_QUAKE = {
-  id: "preview",
-  title: "預覽用地震報告",
-  scope: "中壢震度",
-  level: "3級",
-  intensity: "3級",
-  countyIntensity: "4級",
-  originAt: new Date().toISOString(),
-  until: new Date(Date.now() + 2 * 3600_000).toISOString(),
-  magnitude: "4.1",
-  depthKm: "14.9",
-  location: "花蓮縣近海",
-  imageUrl: "https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png",
-};
-
 function rainText({ rainLevel, rain3h, rain5h }) {
   if (rainLevel === "red") return `3 小時內降雨機率 ${rain3h}%`;
   if (rainLevel === "yellow") return `5 小時內降雨機率 ${rain5h}%`;
@@ -89,9 +57,9 @@ function waterText(water) {
 const validity = (w) => (w.validTo ? `至 ${fmtDay.format(new Date(w.validTo))} ${fmtTime.format(new Date(w.validTo))}` : "");
 
 function renderAlert(now) {
-  const shown = activeQuakes(PREVIEW === "quake" ? { items: [PREVIEW_QUAKE] } : quakes, closedQuakes, now);
+  const shown = activeQuakes(quakes, closedQuakes, now);
   renderQuake(shown);
-  const alert = PREVIEWS[PREVIEW] || evaluateAlert(data, now, shown);
+  const alert = evaluateAlert(data, now, shown);
   const severe = alert.warnings.filter((w) => w.severe);
   const others = alert.warnings.filter((w) => !w.severe).map((w) => w.name);
   document.body.dataset.level = alert.level;
@@ -113,7 +81,7 @@ function renderAlert(now) {
     detail = [waterText(alert.water), rainText(alert), ...others];
   }
   detail = detail.filter(Boolean).join("　");
-  text("alertTitle", PREVIEWS[PREVIEW] || shown[0] === PREVIEW_QUAKE ? `【預覽】${title}` : title);
+  text("alertTitle", title);
   text("alertDetail", detail);
   $("alertTitle").classList.toggle("several", severe.length > 1);
 
@@ -138,8 +106,7 @@ let shownQuakes = [];
 function closeQuake() {
   closedQuakes = [...closedQuakes, ...shownQuakes.map((q) => q.id)].slice(-50);
   try {
-    // The preview must open again next time.
-    localStorage.setItem(CLOSED_KEY, JSON.stringify(closedQuakes.filter((id) => id !== PREVIEW_QUAKE.id)));
+    localStorage.setItem(CLOSED_KEY, JSON.stringify(closedQuakes));
   } catch { /* as above */ }
   tick();
 }
@@ -482,3 +449,6 @@ setInterval(load, DATA_POLL_MS);
 setInterval(reloadIfUpdated, CODE_POLL_MS);
 window.dashboardStarted = true; // stops the recovery timer in index.html
 setInterval(tick, TICK_MS);
+
+// DEMO-ONLY: the demo site calls this to show new simulated data immediately.
+export { load };

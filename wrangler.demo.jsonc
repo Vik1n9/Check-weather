@@ -1,0 +1,8 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "check-weather-demo",
+  // 此站台只有靜態檔案與瀏覽器內的模擬資料，不連正式後端或儲存空間，因此無法讀取或寫入正式資料。
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": { "directory": "./out/demo" }
+}

@@ -1,0 +1,148 @@
+/* Demo-only chrome; production styles.css is copied unchanged. */
+
+#demoStrip {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 1000;
+  height: 0.22rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 1.6rem;
+  color: #ffd400;
+  background:
+    repeating-linear-gradient(135deg, #000 0 0.05rem, #ffd400 0.05rem 0.1rem) left / 1.5rem 100% no-repeat,
+    repeating-linear-gradient(135deg, #000 0 0.05rem, #ffd400 0.05rem 0.1rem) right / 1.5rem 100% no-repeat,
+    #000;
+  font-size: 0.15rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.brand { position: relative; }
+
+#demoToggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  max-width: 0.62rem;
+  padding: 0.01rem 0.02rem;
+  border: 0.015rem solid #17211c;
+  border-radius: 0.06rem;
+  font: inherit;
+  font-size: 0.2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #17211c;
+  background: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#demoToggle:hover { background: #eef3ee; }
+#demoToggle:focus-visible { outline: 0.04rem solid #1d6fa3; outline-offset: 0.03rem; }
+
+#demoPanel {
+  position: absolute;
+  top: 1.24rem;
+  left: 0.28rem;
+  z-index: 30;
+  width: max-content;
+  max-width: 9.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.06rem;
+  padding: 0.12rem 0.16rem;
+  border: 0.02rem solid #17211c;
+  border-radius: 0.1rem;
+  background: #fff;
+  color: #17211c;
+  box-shadow: 0 0.08rem 0.3rem rgb(0 0 0 / 35%);
+  font-size: 0.2rem;
+  line-height: 1.2;
+}
+
+.demo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.05rem;
+}
+
+.demo-label {
+  flex: none;
+  width: 0.66rem;
+  font-weight: 700;
+}
+
+#demoPanel button {
+  padding: 0.03rem 0.08rem;
+  border: 0.015rem solid #7a8880;
+  border-radius: 0.05rem;
+  font: inherit;
+  font-size: 0.2rem;
+  color: #17211c;
+  background: #eef3ee;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+#demoPanel button:hover { background: #dfe8e0; }
+
+#demoPanel button[aria-pressed="true"] {
+  border-color: #17211c;
+  font-weight: 700;
+  color: #fff;
+  background: #17211c;
+}
+
+#demoPanel button:focus-visible {
+  outline: 0.04rem solid #1d6fa3;
+  outline-offset: 0.03rem;
+}
+
+.demo-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+}
+
+#demoReset {
+  flex: none;
+  font-size: 0.2rem;
+  font-weight: 700;
+}
+
+#demoResult {
+  margin: 0;
+  font-size: 0.2rem;
+  font-weight: 700;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  #demoStrip {
+    position: sticky;
+    top: 0;
+    width: 100%;
+    height: 0.4rem;
+    padding: 0 0.8rem;
+    background:
+      repeating-linear-gradient(135deg, #000 0 0.05rem, #ffd400 0.05rem 0.1rem) left / 0.8rem 100% no-repeat,
+      repeating-linear-gradient(135deg, #000 0 0.05rem, #ffd400 0.05rem 0.1rem) right / 0.8rem 100% no-repeat,
+      #000;
+    font-size: 0.22rem;
+  }
+
+  #demoPanel {
+    position: static;
+    order: -2;
+    width: 100%;
+    max-width: none;
+  }
+
+  #demoPanel button[data-category] { min-height: 0.44rem; }
+
+  #demoResult { white-space: normal; }
+}
