@@ -462,8 +462,9 @@ export async function getWaterStationPOI(name = TARGET_STATION) {
   };
 }
 
-// ---- 地震報告 (earthquakes felt in 桃園市) ----------------------------------
-export const QUAKE_MIN_INTENSITY = 2; // 桃園市最大震度, this level included; weaker ones are ignored
+// ---- 地震報告 (earthquakes felt in 中壢) ----------------------------------
+export const QUAKE_STATION = "中壢"; // 氣象署 has two stations of this name, NCU and NCUH
+export const QUAKE_MIN_INTENSITY = 2; // 震度 there, this level included; weaker ones are ignored
 export const CWA_QUAKE_LIST_URL = "https://www.cwa.gov.tw/V8/C/E/MOD/EQ_ROW.html";
 export const QUAKE_CRON = "*/5 * * * *"; // as written in wrangler.jsonc
 export const QUAKE_ALERT_MS = 2 * 3600_000; // how long one stays on the dashboard
@@ -482,15 +483,25 @@ export function parseQuakeList(html) {
   });
 }
 
-// One report page. `intensity` is null when the quake was not felt in the county.
-export function parseQuakeReport(html, county = TARGET_COUNTY) {
+// "5弱" < "5強": orders the ten 震度 levels.
+const intensityRank = (level) => parseInt(level, 10) + (level.includes("強") ? 0.5 : 0);
+
+// One report page. `intensity` is the reading at the station (the highest, if
+// several share the name), null when it is not listed, i.e. nothing was felt there.
+export function parseQuakeReport(html, station = QUAKE_STATION, county = TARGET_COUNTY) {
   const page = String(html);
+  // <span class="span_location" title="站碼：NCU">中壢 2級</span>
+  const readings = [...page.matchAll(/title="站碼：[^"]*">([^<]*?)\s*(\d[弱強]?級?)\s*</g)]
+    .filter(([, name]) => name.replace(/\s/g, "") === station)
+    .map(([, , level]) => level)
+    .sort((a, b) => intensityRank(b) - intensityRank(a));
   const pick = (pattern) => page.match(pattern)?.[1].trim() ?? null;
   const magnitude = pick(/芮氏規模：\s*([\d.]+)/);
-  if (!magnitude || !page.includes("地區最大震度")) throw new Error("地震報告格式改變，讀不到規模或震度");
+  if (!magnitude || !page.includes("地區最大震度") || !page.includes("站碼：")) throw new Error("地震報告格式改變，讀不到規模或震度");
   return {
     title: pick(/<h3[^>]*>([^<]*地震報告)<\/h3>/) ?? "地震報告",
-    intensity: pick(new RegExp(`${county}地區最大震度\\s*([^<\\s]+)`)),
+    intensity: readings[0] ?? null,
+    countyIntensity: pick(new RegExp(`${county}地區最大震度\\s*([^<\\s]+)`)),
     magnitude,
     depthKm: pick(/地震深度：\s*([\d.]+)/),
     location: pick(/即在[^<]*?位於([^<]+)</),
@@ -499,7 +510,7 @@ export function parseQuakeReport(html, county = TARGET_COUNTY) {
   };
 }
 
-// Quakes strong enough in the county that are still to be shown. `previous` is the last
+// Quakes strong enough at the station that are still to be shown. `previous` is the last
 // result: it keeps the time each quake was first seen, from which its display
 // time counts. Reports are read again on every run, as 氣象署 may revise them.
 export async function getQuakes(previous, now = Date.now()) {

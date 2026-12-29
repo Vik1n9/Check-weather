@@ -1,7 +1,7 @@
 // Decides the dashboard's alert level. Pure functions, shared with the tests.
 //
 //   severe   豪雨以上／大雷雨／陸上強風／颱風警報 in force for the area,
-//            or an earthquake of 震度 2 or more in 桃園市 (for 2 hours or until closed)
+//            or an earthquake of 震度 2 or more in 中壢 (for 2 hours or until closed)
 //   red      rain probability above the threshold within the next 3 hours,
 //            or 新街溪 at or above its 紅色警戒 level
 //   yellow   … within the next 5 hours, or at or above 黃色警戒
@@ -47,7 +47,7 @@ export function activeQuakes(quakes, closed = [], now = Date.now()) {
 }
 
 const quakeWarning = (q) => ({
-  name: `地震報告（桃園市最大震度 ${q.intensity}）`,
+  name: `地震報告（中壢震度 ${q.intensity}）`,
   area: [`規模 ${q.magnitude}`, q.location].filter(Boolean).join("，"),
   severe: true,
 });

@@ -54,11 +54,12 @@ const PREVIEWS = {
   },
   unknown: { level: "unknown", rainLevel: "unknown", warnings: [], rain3h: null, rain5h: null },
 };
-// A real report picture with an invented 桃園市 intensity.
+// A real report picture with invented 桃園市 intensities.
 const PREVIEW_QUAKE = {
   id: "preview",
   title: "預覽用地震報告",
   intensity: "3級",
+  countyIntensity: "4級",
   originAt: new Date().toISOString(),
   until: new Date(Date.now() + 2 * 3600_000).toISOString(),
   magnitude: "4.1",
@@ -172,11 +173,12 @@ function renderQuake(shown) {
   const until = new Date(quake.until);
   text("quakeTitle", quake.title);
   text("quakeIntensity", quake.intensity);
+  text("quakeCounty", quake.countyIntensity || "--");
   text("quakeTime", `${fmtDay.format(at)} ${fmtTime.format(at)}`);
   text("quakeMagnitude", quake.magnitude);
   text("quakeDepth", quake.depthKm ? `${quake.depthKm} 公里` : "--");
   text("quakeLocation", quake.location || "--");
-  text("quakeMore", shown.length > 1 ? `2 小時內另有 ${shown.length - 1} 起桃園市 2 級以上地震` : "");
+  text("quakeMore", shown.length > 1 ? `2 小時內另有 ${shown.length - 1} 起中壢 2 級以上地震` : "");
   text("quakeUntil", `${fmtTime.format(until)} 自動關閉`);
 
   showQuakeImage(quake.imageUrl);
