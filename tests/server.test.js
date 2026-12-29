@@ -13,6 +13,7 @@ import {
   parseWarnings,
   parseTaipeiTime,
   appendWaterHistory,
+  readScriptVar,
 } from "../scripts/sources.mjs";
 import { evaluateAlert } from "../docs/alert.js";
 
@@ -216,7 +217,7 @@ test("parseRainSlots turns cells into absolute slots across the year boundary", 
 
 const warnScripts = ({ all = [], content = {}, town = [], extra = "" }) => [
   `var WarnAll = ${JSON.stringify(all)}; var WarnContent = ${JSON.stringify(content)};
-   var WarnContent_W33 = []; var WarnContent_TyWind = []; ${extra}`,
+   var WarnContent_TyWind = []; ${extra || "var WarnContent_W33 = [];"}`,
   `var WarnTown = {'6800200':${JSON.stringify(town)},'6800500':['W25-3']};`,
 ];
 
@@ -243,7 +244,7 @@ test("parseWarnings raises typhoon warnings until they are cancelled", () => {
 test("parseWarnings matches 大雷雨 messages by township", () => {
   const w33 = (Town) =>
     parseWarnings(...warnScripts({
-      extra: `WarnContent_W33 = [{ID:'1',WarnArea:[{County:'桃園市',Town:'${Town}'}]}];`,
+      extra: `var WarnContent_W33 = [{ID:'1',WarnArea:[{County:'桃園市',Town:'${Town}'}]}];`,
     })).map((w) => w.name);
   assert.deepEqual(w33("平鎮區、中壢區"), ["大雷雨即時訊息"]);
   assert.deepEqual(w33("復興區"), []);
@@ -282,4 +283,26 @@ test("evaluateAlert applies the 3 h / 5 h rain windows and warning priority", ()
   assert.equal(level([[0, 6, 90]], [severe]), "severe");
   assert.equal(level([[0, 6, 90]], [{ ...severe, validTo: at(-1) }]), "red"); // expired
   assert.equal(level([[0, 6, 10]], [{ ...severe, severe: false }]), "normal");
+});
+
+test("readScriptVar reads literals without executing the script", () => {
+  const script = `// Updated
+var A = {'x':['1',2,-3.5,true,null,],"y":{z:'it\\'s\\n\\u4e2d'}, /* c */ 'w':'a'+
+  'b'};
+var GT = {
+\t'M024':{'C_T':'16'},
+\t'M025':{'C_T':'17'}
+};
+var Evil = alert(1);
+var Later = {'M099':1};`;
+  assert.deepEqual(readScriptVar(script, "A"), { x: ["1", 2, -3.5, true, null], y: { z: "it's\n中" }, w: "ab" });
+  assert.deepEqual(readScriptVar(script, "GT", "M024"), { C_T: "16" });
+  assert.equal(readScriptVar(script, "GT", "M099"), undefined); // belongs to a later var
+  assert.equal(readScriptVar(script, "Nope"), undefined);
+  assert.throws(() => readScriptVar(script, "Evil"), /Unexpected data format/);
+});
+
+test("parseWarnings fails loudly when the source changes format", () => {
+  assert.throws(() => parseWarnings("var Other = 1;", "var WarnTown = {'6800200':[]};"), /changed format/);
+  assert.throws(() => parseWarnings("var WarnAll = [];", "var WarnTown = {};"), /changed format/);
 });

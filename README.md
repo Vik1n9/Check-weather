@@ -4,21 +4,34 @@
 
 ## 線上瀏覽
 
-👉 **https://vik1n9.github.io/Check-weather/**
+| 站台 | 資料更新 | 用途 |
+|---|---|---|
+| Cloudflare Workers（自訂 `.dev` 網域） | Cron Trigger 每小時 | **電視看板** |
+| [GitHub Pages](https://vik1n9.github.io/Check-weather/) | GitHub Actions，設定每小時，但可能延遲數小時 | 過渡／備用 |
 
-頁面為純靜態網站，資料由 GitHub Actions 預抓。排程設定為每小時，但 GitHub 為盡力而為，
-2026-12（當時設定為每 2 小時）實測間隔約 5–9 小時。**電視看板請用下節的本機模式**，線上版僅適合遠端查看。
+GitHub 排程為盡力而為：2026-12 設定為每 2 小時，實測間隔約 5–9 小時，不適合用來判斷 3 小時內的警示。
 
-## 電視看板（Windows 主機）
+## 部署到 Cloudflare（一次性設定）
 
-1. 安裝 [Node.js](https://nodejs.org/) 20 以上，並把本 repo 下載到主機。
-2. 執行 `start-dashboard.bat`：啟動本機伺服器，並以 Edge 全螢幕（kiosk）開啟看板。
-   要開機自動啟動，把它的捷徑放進 `shell:startup`。
-3. 結束：看板按 `Alt+F4`，再關閉「Check-weather server」視窗。
+1. Cloudflare 主控台 → **Workers & Pages → Create application → GitHub**，選擇本 repo。
+   名稱須為 `check-weather`（與 `wrangler.jsonc` 一致），部署指令 `npx wrangler deploy`，不需要建置指令。
+   KV 儲存空間會在首次部署時自動建立。之後 push 到 `main` 即自動部署。
+2. 開啟 `https://check-weather.<帳號>.workers.dev`。首次先顯示 repo 內的舊資料，約 5 分鐘內換成最新資料。
+3. 綁定網域：網域的 DNS 須由 Cloudflare 代管。在 `wrangler.jsonc` 加入下列設定後 push，憑證會自動簽發：
 
-本機伺服器每小時直接抓取各來源，寫入 `.live/`（不進版控）；頁面每 5 分鐘檢查一次新資料，圖片每小時重抓。
-間隔為 `server.js` 的 `REFRESH_MS`。警報因此最多延遲約 1 小時才會反映。
-版面以 1920×1080 設計並隨視窗等比縮放，Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動。
+   ```jsonc
+   "routes": [{ "pattern": "weather.example.dev", "custom_domain": true }]
+   ```
+
+電視端以 Edge 全螢幕開啟（`Alt+F4` 結束）：
+
+```
+msedge --kiosk https://weather.example.dev/ --edge-kiosk-type=fullscreen
+```
+
+頁面每 5 分鐘檢查一次新資料，圖片每小時重抓。版面以 1920×1080 設計並隨視窗等比縮放，
+Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動。
+更新間隔在 `wrangler.jsonc` 的 `crons`；警報最多延遲約 1 小時才會反映。
 
 ### 警示規則
 
@@ -53,14 +66,15 @@
   黃／紅警戒值、觀測時間與影像網址），補上水情網未回傳的欄位。該資料集沒有兩岸高度與海拔高，
   剖面圖改用 `TARGET_STATION_SURVEY` 的固定值（海拔高 = 123.893 m + 水位）；測站若重新測量需手動更新。
 - **累積水位圖**：每次預抓把水位讀值累加到 `water-history.json`（保留 30 天），頁面顯示近 7 天。
-- **中央氣象署雷達回波與衛星雲圖**：瀏覽器直接載入氣象署固定檔名的最新圖；雷達失敗時退回預抓的 `radar.png`。
+- **中央氣象署雷達回波與衛星雲圖**：瀏覽器直接載入氣象署固定檔名的最新圖；雷達失敗時，GitHub Pages 版退回預抓的 `radar.png`。
 - **中央氣象署警特報**：`Warning_Content.js`（內容與有效時間）與 `Warning_68.js`（桃園市各區）。
 
 ## 架構
 
 ```
-GitHub Actions（每小時／可手動），或本機 server.js（每小時，寫入 .live/）
-  └─ scripts/prefetch.mjs
+Cloudflare Cron（每小時）→ worker/index.js → 寫入 KV → 回應 /data/*.json
+GitHub Actions（每小時／可手動）→ scripts/prefetch.mjs → docs/data/（以下路徑）
+  └─ 兩者共用 scripts/collect.mjs
        ├─ 氣象署 .js → 今日最高/最低溫              → docs/data/summary.json
        ├─ 氣象署 3hr 模組 → 今日降雨機率(PoP)        → docs/data/summary.json
        ├─ 雷達 .js + 下載圖                          → docs/data/radar.png
@@ -77,11 +91,13 @@ GitHub Pages（main /docs）→ 顯示靜態頁面（讀 ./data/summary.json）
 
 - `docs/` — 靜態站台（`index.html` / `app.js` / `styles.css`）與預抓產物 `docs/data/`
 - `scripts/sources.mjs` — 共用的資料抓取與解析邏輯
-- `scripts/prefetch.mjs` — 預抓腳本（唯一寫入 `docs/data/` 的程式）；`server.js` 共用其 `refresh()`
+- `scripts/collect.mjs` — 彙整所有來源，不含平台相關程式
+- `scripts/prefetch.mjs` — 預抓腳本（唯一寫入 `docs/data/` 的程式）
+- `worker/index.js`、`wrangler.jsonc` — Cloudflare Worker 與其設定
 - `.github/workflows/prefetch.yml` — 定時排程與部署
-- `server.js` — 本機伺服器：電視看板與本地開發共用
+- `server.js` — **僅供本地開發**的靜態伺服器
 
-## 首次啟用需在 GitHub 上設定（一次性）
+## GitHub Pages 設定（一次性）
 
 1. **Settings → Pages → Build and deployment → Source =「Deploy from a branch」**，
    branch 選 `main`、資料夾選 `/docs`。
@@ -96,7 +112,8 @@ GitHub Pages（main /docs）→ 顯示靜態頁面（讀 ./data/summary.json）
 
 ```bash
 npm run prefetch                  # 抓資料寫進 docs/data/（需可連外，無第三方相依套件）
-npm start                         # 開 http://localhost:4173，並自動抓即時資料到 .live/
+npm start                         # 開 http://localhost:4173
+npx wrangler dev                  # 在本機執行 Worker（http://localhost:8787）
 npm test                          # 解析邏輯單元測試
 ```
 

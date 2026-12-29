@@ -1,20 +1,17 @@
-// Local server: runs the TV dashboard on its Windows host, and local development.
-// It refreshes its own copy of the data in .live/ every hour, because the GitHub Actions schedule behind the public GitHub
-// Pages site can lag by hours. Open http://localhost:4173/.
-import { constants } from "node:fs";
+// Local development server only.
+// Production is a static GitHub Pages site fed by scripts/prefetch.mjs (run in
+// GitHub Actions). For local dev: `npm run prefetch` to populate docs/data,
+// then `npm start` and open http://localhost:4173/.
 import http from "node:http";
-import { copyFile, mkdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { DOCS_DATA_DIR, refresh } from "./scripts/prefetch.mjs";
 import { getWeather, getRiverStation, getRadar } from "./scripts/sources.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "docs");
-const liveDir = path.join(__dirname, ".live");
 const port = Number(process.env.PORT || 4173);
-const REFRESH_MS = 60 * 60_000;
 
 function setCors(res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -41,12 +38,8 @@ async function serveStatic(req, res) {
     res.end("Forbidden");
     return;
   }
-  // /data/* comes from the live folder first, then from the committed copy.
-  const livePath = path.dirname(filePath) === DOCS_DATA_DIR ? path.join(liveDir, path.basename(filePath)) : null;
   try {
-    const data = livePath
-      ? await readFile(livePath).catch(() => readFile(filePath))
-      : await readFile(filePath);
+    const data = await readFile(filePath);
     const ext = path.extname(filePath);
     const type =
       ext === ".html" ? "text/html; charset=utf-8" :
@@ -90,19 +83,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// Start from the committed data (without overwriting what is already there), then
-// keep refreshing. A failed round leaves the previous files in place.
-async function keepLive() {
-  await mkdir(liveDir, { recursive: true });
-  for (const file of ["summary.json", "water-history.json"])
-    await copyFile(path.join(DOCS_DATA_DIR, file), path.join(liveDir, file), constants.COPYFILE_EXCL).catch(() => {});
-  for (;;) {
-    await refresh(liveDir).catch((error) => console.error(`[refresh] ${error.message}`));
-    await new Promise((resolve) => setTimeout(resolve, REFRESH_MS));
-  }
-}
-
 server.listen(port, () => {
-  keepLive();
   console.log(`Watcher dashboard running at http://localhost:${port}`);
 });

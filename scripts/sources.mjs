@@ -1,7 +1,6 @@
 // Shared data-source logic for Check-weather.
-// Imported by both the local dev server (server.js) and the Actions prefetch
-// script (scripts/prefetch.mjs) so parsing lives in one place.
-import vm from "node:vm";
+// Imported by the Cloudflare Worker, the Actions prefetch script and the local dev
+// server, so it sticks to web-standard APIs (no node:* imports).
 
 export const CWA_CHART_URL = "https://www.cwa.gov.tw/Data/js/3hr/ChartData_3hr_R_AgriM.js";
 export const CWA_GT_URL = "https://www.cwa.gov.tw/Data/js/GT/TableData_GT_R_AgriM.js";
@@ -78,7 +77,7 @@ export async function fetchText(url, options = {}, ttlMs = 60_000) {
   if (cached && Date.now() - cached.time < ttlMs) return cached.text;
 
   const response = await fetch(url, {
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(15_000),
     ...options,
     headers: {
       "User-Agent": "Mozilla/5.0 watcher local dashboard",
@@ -93,11 +92,98 @@ export async function fetchText(url, options = {}, ttlMs = 60_000) {
   return text;
 }
 
-export function runDataScript(script) {
-  const context = {};
-  vm.createContext(context);
-  vm.runInContext(script, context, { timeout: 1000 });
-  return context;
+// 氣象署 publishes data as scripts of plain `var NAME = <literal>;` statements.
+// Read one of those literals without executing the script (Workers forbid eval).
+// With `key`, only that member is parsed, which keeps the ~400 KB forecast file
+// cheap. Throws on anything that is not a literal; undefined if absent.
+export function readScriptVar(script, name, key) {
+  const decl = new RegExp(`\\bvar\\s+${name}\\s*=\\s*`).exec(script);
+  if (!decl) return undefined;
+  let i = decl.index + decl[0].length;
+  if (key != null) {
+    const end = script.indexOf("\nvar ", i);
+    const at = script.indexOf(`'${key}':`, i);
+    if (at < 0 || (end >= 0 && at > end)) return undefined;
+    i = at + key.length + 3;
+  }
+
+  const ESCAPES = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0" };
+  const fail = () => {
+    throw new Error(`Unexpected data format in ${name} at ${i}: ${script.slice(i, i + 20)}`);
+  };
+  const skip = () => {
+    for (;;) {
+      while (/\s/.test(script[i] ?? "")) i += 1;
+      if (script.startsWith("//", i)) i = (script.indexOf("\n", i) + 1) || script.length;
+      else if (script.startsWith("/*", i)) i = (script.indexOf("*/", i) + 2) || script.length;
+      else return script[i];
+    }
+  };
+  const string = () => {
+    const quote = script[i];
+    const start = (i += 1);
+    while (script[i] !== quote) {
+      if (i >= script.length) fail();
+      i += script[i] === "\\" ? 2 : 1;
+    }
+    const raw = script.slice(start, i);
+    i += 1;
+    return raw.includes("\\")
+      ? raw.replace(/\\(?:u([\da-fA-F]{4})|x([\da-fA-F]{2})|([\s\S]))/g, (_, u, x, c) =>
+        (c == null ? String.fromCharCode(parseInt(u ?? x, 16)) : c === "\n" ? "" : ESCAPES[c] ?? c))
+      : raw;
+  };
+  const word = () => {
+    const start = i;
+    while (/[\w.$+-]/.test(script[i] ?? "")) i += 1;
+    return script.slice(start, i) || fail();
+  };
+  const value = () => {
+    const c = skip();
+    if (c === "'" || c === '"') {
+      let s = string();
+      while (skip() === "+") {
+        i += 1;
+        if (!/['"]/.test(skip() ?? "")) fail();
+        s += string();
+      }
+      return s;
+    }
+    if (c === "[") {
+      const list = [];
+      for (i += 1; skip() !== "]";) {
+        list.push(value());
+        if (skip() === ",") i += 1;
+        else if (script[i] !== "]") fail();
+      }
+      i += 1;
+      return list;
+    }
+    if (c === "{") {
+      const object = {};
+      for (i += 1; skip() !== "}";) {
+        const k = /['"]/.test(script[i]) ? string() : word();
+        if (skip() !== ":") fail();
+        i += 1;
+        object[k] = value();
+        if (skip() === ",") i += 1;
+        else if (script[i] !== "}") fail();
+      }
+      i += 1;
+      return object;
+    }
+    const w = word();
+    if (w === "true" || w === "false") return w === "true";
+    if (w === "null") return null;
+    return Number.isFinite(Number(w)) ? Number(w) : fail();
+  };
+  return value();
+}
+
+// "2026/12/29 23:30" in Taipei. Taiwan is UTC+8 all year; plain arithmetic avoids
+// the ~10 ms cold start of Intl, the whole CPU allowance of a free Worker run.
+export function taipeiClock(now = new Date()) {
+  return new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 16).replace("T", " ").replaceAll("-", "/");
 }
 
 export function parseCwaTime(label) {
@@ -116,12 +202,10 @@ export async function getWeather() {
     fetchText(CWA_CHART_URL),
     fetchText(CWA_GT_URL),
   ]);
-  const chart = runDataScript(chartScript);
-  const gt = runDataScript(gtScript);
-  const station = chart.TempArray_3hr?.[TARGET_PID];
+  const station = readScriptVar(chartScript, "TempArray_3hr", TARGET_PID);
   if (!station) throw new Error(`CWA station ${TARGET_PID} not found`);
 
-  const times = chart.Time_3hr?.C || [];
+  const times = readScriptVar(chartScript, "Time_3hr")?.C || [];
   const items = times.map((label, index) => {
     const wx = station.Wx.C[index] || ["", "無資料"];
     return {
@@ -133,12 +217,12 @@ export async function getWeather() {
     };
   });
 
-  const now = gt.GT?.[TARGET_PID] || {};
+  const now = readScriptVar(gtScript, "GT", TARGET_PID) || {};
   return {
     station: "農工中心",
     pid: TARGET_PID,
     source: CWA_CHART_URL,
-    observedAt: htmlText(gt.GT_Time?.C || ""),
+    observedAt: htmlText(readScriptVar(gtScript, "GT_Time")?.C || ""),
     current: {
       temperatureC: now.C_T,
       apparentTemperatureC: now.C_AT,
@@ -522,15 +606,7 @@ export function parseRainProbability(html, now = new Date()) {
     if (v) (pops[m[1]] ||= []).push(Number(v[1]));
   }
 
-  const [, mo, da] = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Taipei",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  })
-    .format(now)
-    .split("-");
-  const todayMMDD = `${mo}/${da}`;
+  const todayMMDD = taipeiClock(now).slice(5, 10);
   const todayDay = Object.keys(dayDate).find((d) => dayDate[d] === todayMMDD);
   const vals = todayDay ? pops[todayDay] || [] : [];
   return {
@@ -605,11 +681,14 @@ export function parseTaipeiTime(label = "") {
 // 大雷雨, any 陸上強風 signal, and any typhoon warning still in force. Everything
 // else in force for the township is listed without changing the background.
 export function parseWarnings(contentScript, townScript) {
-  const c = runDataScript(contentScript);
-  const active = c.WarnAll || [];
+  const active = readScriptVar(contentScript, "WarnAll");
+  const towns = readScriptVar(townScript, "WarnTown");
+  // Missing data must surface as a failure, never as "no warnings".
+  if (!active || !towns?.[TARGET_TOWN.id]) throw new Error("CWA warning data has changed format");
+  const content = readScriptVar(contentScript, "WarnContent");
   const items = [];
   const detail = (id) => {
-    const info = c.WarnContent?.[id]?.C || {};
+    const info = content?.[id]?.C || {};
     return {
       title: htmlText(info.title || ""),
       issuedAt: parseTaipeiTime(info.issued),
@@ -617,7 +696,7 @@ export function parseWarnings(contentScript, townScript) {
     };
   };
 
-  for (const code of runDataScript(townScript).WarnTown?.[TARGET_TOWN.id] || []) {
+  for (const code of towns[TARGET_TOWN.id]) {
     const [id, level] = code.split("-");
     // Typhoon warnings are handled below, from the nationwide list.
     if (id === "W21") continue;
@@ -642,8 +721,8 @@ export function parseWarnings(contentScript, townScript) {
       (a) => String(a.County).includes(TARGET_COUNTY) && String(a.Town).includes(TARGET_TOWN.name),
     );
   for (const [code, name, list] of [
-    ["TY_WIND", "颱風強風告警", c.WarnContent_TyWind],
-    ["W33", "大雷雨即時訊息", c.WarnContent_W33],
+    ["TY_WIND", "颱風強風告警", readScriptVar(contentScript, "WarnContent_TyWind")],
+    ["W33", "大雷雨即時訊息", readScriptVar(contentScript, "WarnContent_W33")],
   ]) {
     const entry = Object.values(list || {}).find(coversTown);
     if (entry)
@@ -682,8 +761,7 @@ export function appendWaterHistory(history, observedAt, levelM, now = new Date()
 
 export async function getRadar() {
   const script = await fetchText(CWA_RADAR_LIST_URL, {}, 30_000);
-  const radar = runDataScript(script);
-  const latest = radar.RadarImg?.Tab0?.Area1?.size1?.[0];
+  const latest = readScriptVar(script, "RadarImg")?.Tab0?.Area1?.size1?.[0];
   if (!latest) throw new Error("CWA radar image list missing Tab0 Area1 size1");
   return {
     title: "雷達回波",
@@ -700,14 +778,7 @@ export async function getRadar() {
 // Compute today's (Asia/Taipei) high/low temperature from the 3-hourly forecast,
 // folding in the current observed temperature so it reflects what already happened.
 export function computeTodayHighLow(weather, now = new Date()) {
-  const taipeiDate = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Taipei",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now); // YYYY-MM-DD
-  const [, mm, dd] = taipeiDate.split("-");
-  const todayMMDD = `${mm}/${dd}`;
+  const todayMMDD = taipeiClock(now).slice(5, 10);
 
   const temps = (weather.forecast || [])
     .filter((item) => item.date === todayMMDD)

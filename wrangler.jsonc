@@ -1,0 +1,16 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "check-weather",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  // 每小時一次（UTC 分鐘數與臺灣相同）。氣象署與水位站的整點、半點資料此時已上架。
+  "triggers": { "crons": ["37 * * * *"] },
+  "assets": {
+    "directory": "./docs",
+    "binding": "ASSETS",
+    "run_worker_first": ["/data/*"]
+  },
+  // 不填 id：首次部署時 Wrangler 會自動建立。
+  "kv_namespaces": [{ "binding": "DATA" }],
+  "observability": { "enabled": true }
+}
