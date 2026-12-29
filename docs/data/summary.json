@@ -172,13 +172,13 @@
   },
   "warnings": {
     "items": [],
-    "checkedAt": "2026-12-29T20:05:36.911Z",
+    "checkedAt": "2026-12-29T20:13:40.513Z",
     "source": "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js"
   },
-  "generatedAt": "2026-12-29T20:05:44.105Z",
-  "generatedAtTaipei": "2026/12/30 04:05",
+  "generatedAt": "2026-12-29T20:13:46.577Z",
+  "generatedAtTaipei": "2026/12/30 04:13",
   "radar": {
-    "observedAt": "2026/12/30 03:50",
+    "observedAt": "2026/12/30 04:00",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
