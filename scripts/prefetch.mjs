@@ -1,6 +1,6 @@
 // Prefetch script — runs in GitHub Actions (or locally with `npm run prefetch`).
-// Fetches the three data sources and writes static artifacts into docs/data/
-// for GitHub Pages.
+// Fetches the data sources and writes static artifacts into docs/data/ for
+// GitHub Pages. server.js calls the same refresh() for its own live data folder.
 //
 // Water: the 新街橋 river-stage station is read straight off the Taoyuan map
 // home page (Default.aspx) via a plain HTTP GET — no headless browser. The
@@ -21,16 +21,24 @@ import {
   getWaterStationChart,
   getWaterStationOpenData,
   getTodayRainProbability,
+  getWarnings,
+  appendWaterHistory,
   computeTodayHighLow,
+  parseTaipeiTime,
   RIVER_URL,
   TARGET_STATION,
 } from "./sources.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = path.join(__dirname, "..", "docs", "data");
+export const DOCS_DATA_DIR = path.join(__dirname, "..", "docs", "data");
 
-const RADAR_PNG = path.join(dataDir, "radar.png");
-const SUMMARY_JSON = path.join(dataDir, "summary.json");
+async function readJson(file, fallback) {
+  try {
+    return JSON.parse(await readFile(file, "utf-8"));
+  } catch {
+    return fallback;
+  }
+}
 
 function taipeiNow(now = new Date()) {
   return new Intl.DateTimeFormat("zh-TW", {
@@ -48,11 +56,13 @@ function taipeiNow(now = new Date()) {
 async function prefetchWeather() {
   const weather = await getWeather();
   const today = computeTodayHighLow(weather);
+  let rainSlots = [];
   // Today's rain probability is a separate module; never let it sink the whole
   // weather card if it's momentarily unavailable.
   try {
     const pop = await getTodayRainProbability();
     today.rainProbabilityPercent = pop.probabilityPercent;
+    rainSlots = pop.slots;
   } catch (error) {
     console.warn(`[weather] rain probability unavailable: ${error.message}`);
     today.rainProbabilityPercent = null;
@@ -62,12 +72,14 @@ async function prefetchWeather() {
     observedAt: weather.observedAt,
     current: weather.current,
     today,
+    // null when the forecast module was down; main() then keeps the last one.
+    rainSlots: rainSlots.length ? rainSlots : null,
     source: weather.source,
   };
 }
 
 // ---- Radar ----------------------------------------------------------------
-async function prefetchRadar() {
+async function prefetchRadar(dataDir) {
   const radar = await getRadar();
   let imageSaved = false;
   try {
@@ -76,7 +88,7 @@ async function prefetchRadar() {
     });
     if (!response.ok) throw new Error(`radar image ${response.status}`);
     const buf = Buffer.from(await response.arrayBuffer());
-    await writeFile(RADAR_PNG, buf);
+    await writeFile(path.join(dataDir, "radar.png"), buf);
     imageSaved = true;
   } catch (error) {
     console.warn(`[radar] image download failed, will hotlink: ${error.message}`);
@@ -131,6 +143,8 @@ async function prefetchWater() {
     level: poi.level || river.waterLevel || open.level || (chart ? `${chart.currentLevelM}m` : ""),
     bankHeight: poi.bankHeight || open.bankHeight || (chart?.rightBankM != null ? `${chart.rightBankM}m` : ""),
     observedAt: poi.observedAt || open.observedAt || "",
+    // winfo and open data print the time differently; the page uses this one.
+    observedAtIso: parseTaipeiTime(poi.observedAt || open.observedAt),
     lat: poi.lat || river.lat || open.lat || "",
     lon: poi.lon || river.lon || open.lon || "",
     // Live station image — embedded / opened directly (a plain <img>, so the
@@ -146,45 +160,60 @@ async function prefetchWater() {
 }
 
 // ---- Main -----------------------------------------------------------------
-async function main() {
+export async function refresh(dataDir = DOCS_DATA_DIR) {
   await mkdir(dataDir, { recursive: true });
+  const summaryFile = path.join(dataDir, "summary.json");
+  const historyFile = path.join(dataDir, "water-history.json");
 
   // Keep last-good summary so partial failures don't blank out the UI.
-  let previous = {};
-  try {
-    previous = JSON.parse(await readFile(SUMMARY_JSON, "utf-8"));
-  } catch {
-    previous = {};
-  }
+  const previous = await readJson(summaryFile, {});
 
-  const [weatherR, radarR, waterR] = await Promise.allSettled([
+  const [weatherR, radarR, waterR, warningsR] = await Promise.allSettled([
     prefetchWeather(),
-    prefetchRadar(),
+    prefetchRadar(dataDir),
     prefetchWater(),
+    getWarnings(),
   ]);
 
+  const weather = weatherR.status === "fulfilled" ? weatherR.value : previous.weather ?? null;
+  // Slots are absolute times, so an older forecast stays usable until it runs out.
+  if (weather && !weather.rainSlots) weather.rainSlots = previous.weather?.rainSlots ?? null;
+
   const summary = {
-    weather: weatherR.status === "fulfilled" ? weatherR.value : previous.weather ?? null,
+    weather,
     radar: radarR.status === "fulfilled" ? radarR.value : previous.radar ?? null,
     // On a transient water failure keep the last-good reading so the card
     // doesn't blank out (the site is occasionally unreachable from runners).
     water: waterR.status === "fulfilled"
       ? waterR.value
       : previous.water ?? { found: false, station: TARGET_STATION, liveUrl: RIVER_URL, note: "暫時無法取得水位資料。" },
+    // Kept with its own checkedAt, so the page can tell "no warnings" from "stale".
+    warnings: warningsR.status === "fulfilled" ? warningsR.value : previous.warnings ?? null,
     generatedAt: new Date().toISOString(),
     generatedAtTaipei: taipeiNow(),
   };
 
-  if (weatherR.status === "rejected") console.error(`[weather] ${weatherR.reason?.message}`);
-  if (radarR.status === "rejected") console.error(`[radar] ${radarR.reason?.message}`);
-  if (waterR.status === "rejected") console.error(`[water] ${waterR.reason?.message}`);
+  for (const [name, r] of Object.entries({ weather: weatherR, radar: radarR, water: waterR, warnings: warningsR }))
+    if (r.status === "rejected") console.error(`[${name}] ${r.reason?.message}`);
 
-  await writeFile(SUMMARY_JSON, JSON.stringify(summary, null, 2));
-  console.log(`Wrote ${SUMMARY_JSON}`);
-  console.log(`  weather: ${weatherR.status}, radar: ${radarR.status}, water: ${summary.water?.found ? "found" : "missing"}`);
+  const history = appendWaterHistory(
+    await readJson(historyFile, []),
+    summary.water?.found ? summary.water.observedAt : "",
+    parseFloat(summary.water?.level),
+  );
+
+  await writeFile(summaryFile, JSON.stringify(summary, null, 2));
+  await writeFile(historyFile, JSON.stringify(history));
+  console.log(`Wrote ${summaryFile}`);
+  console.log(
+    `  weather: ${weatherR.status}, radar: ${radarR.status}, warnings: ${warningsR.status}, ` +
+    `water: ${summary.water?.found ? "found" : "missing"}, history: ${history.length}`,
+  );
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  refresh().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
