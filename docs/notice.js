@@ -1,8 +1,13 @@
-// Scheduled report tape: pure time and wording rules, shared with the tests.
+// Report tape: pure time, alarm-tracking and wording rules, shared with the tests.
 import { isHeavyRain, POWER_NAMES, WATER_NAMES } from "./alert.js";
 
 export const NOTICE_HOURS = [9, 12, 15, 17];
 export const NOTICE_MS = 5 * 60_000;
+export const ALARM_NOTICE_MS = 10 * 60_000;
+export const ALARM_FORGET_MS = 60 * 60_000;
+
+const POWER_RANKS = { yellow: 1, orange: 2, red: 3, black: 4 };
+const LEVEL_RANKS = { yellow: 1, red: 2 };
 
 const TAIPEI_OFFSET_MS = 8 * 3600_000;
 
@@ -24,6 +29,66 @@ export function noticeSlot(now) {
     id: `${date}T${String(hour).padStart(2, "0")}`,
     until: ms - elapsed + NOTICE_MS,
   };
+}
+
+// One entry per alarm kind: repeated warnings of the same kind keep the worst rank.
+export function currentAlarms(alert) {
+  const ranks = new Map();
+  const raise = (key, rank) => {
+    if (!ranks.has(key) || rank > ranks.get(key)) ranks.set(key, rank);
+  };
+
+  for (const w of alert?.warnings || []) {
+    if (!w.code || !(w.severe || isHeavyRain(w))) continue;
+    const numbered = w.code.match(/^W(25|26)-(\d+)$/);
+    if (numbered) {
+      raise(`W${numbered[1]}`, Number(numbered[2]));
+    } else if (w.code === "TY_WARN") {
+      raise("TY_WARN", String(w.name || "").includes("陸上") ? 2 : 1);
+    } else {
+      raise(w.code, 1);
+    }
+  }
+
+  if (LEVEL_RANKS[alert?.water?.state]) raise("water", LEVEL_RANKS[alert.water.state]);
+  if (LEVEL_RANKS[alert?.rainLevel]) raise("rain", LEVEL_RANKS[alert.rainLevel]);
+  if (POWER_RANKS[alert?.power?.state]) raise("power", POWER_RANKS[alert.power.state]);
+
+  return [...ranks].map(([key, rank]) => ({ key, rank }));
+}
+
+// A closed page or a long outage must not turn an ongoing alarm into a new one,
+// unless it was away for more than an hour.
+export function trackAlarms(seen, alarms, now) {
+  const next = {};
+  for (const [key, entry] of Object.entries(seen || {})) next[key] = { ...entry };
+
+  const present = new Set(alarms.map((a) => a.key));
+  for (const key of Object.keys(next)) {
+    if (!present.has(key) && now - next[key].at > ALARM_FORGET_MS) delete next[key];
+  }
+
+  let triggered = false;
+  for (const { key, rank } of alarms) {
+    const entry = next[key];
+    if (!entry) {
+      next[key] = { rank, at: now };
+      triggered = true;
+      continue;
+    }
+    const expired = now - entry.at > ALARM_FORGET_MS;
+    if (expired) {
+      if (rank >= entry.rank) triggered = true;
+      next[key] = { rank, at: now };
+    } else if (rank > entry.rank) {
+      next[key] = { rank, at: now };
+      triggered = true;
+    } else if (rank === entry.rank) {
+      next[key] = { rank, at: now };
+    }
+  }
+
+  return { seen: next, triggered };
 }
 
 export function noticeContent(alert, { hasWarnings, stale, quakeLate }) {

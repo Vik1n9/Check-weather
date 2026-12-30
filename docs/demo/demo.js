@@ -148,6 +148,7 @@ async function apply() {
   syncButtons();
   updateResult(now);
   const app = await import("../app.js");
+  app.forgetAlarms();
   await app.load();
 }
 
