@@ -166,6 +166,23 @@
           <p class="quake-until" id="quakeUntil"></p>
         </div>
       </section>
+
+      <section class="notice" id="notice" aria-label="定時回報" hidden>
+        <div class="notice-left">
+          <svg class="notice-icon notice-check" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" /><path d="m7.5 12.3 3 3 6-6.4" />
+          </svg>
+          <svg class="notice-icon notice-triangle" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3 22.5 21h-21L12 3Z" /><path d="M12 10v5M12 17.6v.4" />
+          </svg>
+          <span id="noticeLabel"></span>
+        </div>
+        <p id="noticeText" role="status"></p>
+        <div class="notice-right">
+          <button id="noticeClose" type="button">關閉</button>
+          <span id="noticeUntil"></span>
+        </div>
+      </section>
     </main>
     <script>
       // Recovery for the unattended TV: app.js cannot reload the page if it never
