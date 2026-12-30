@@ -223,10 +223,12 @@ function noticeFits(el) {
 
 function fitNoticeText() {
   const el = $("noticeText");
+  // A list breaks between its alarms, never inside one; a single sentence may break.
+  const breakInside = el.children.length === 1;
   const trySize = (hundredths, wrap) => {
     el.style.whiteSpace = wrap ? "normal" : "nowrap";
     el.style.flexWrap = wrap ? "wrap" : "nowrap";
-    el.classList.toggle("wrap", wrap);
+    el.classList.toggle("wrap", wrap && breakInside);
     el.style.fontSize = `${hundredths / 100}rem`;
     return noticeFits(el);
   };

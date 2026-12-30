@@ -88,6 +88,18 @@ test("noticeContent lists every alarm in priority order", () => {
   });
 });
 
+test("warnings that do not change the background are not alarms", () => {
+  const now = NOW;
+  const fog = { code: "W28", name: "濃霧特報", area: "中壢區", severe: false };
+  const show = (selection) => {
+    const data = buildData(normalizeSelection(selection), now, now);
+    data.summary.warnings.items.push(fog);
+    return noticeContent(evaluateAlert(data.summary, now, []), { hasWarnings: true, stale: false, quakeLate: false });
+  };
+  assert.deepEqual(show({}).items, ["目前各項數據正常"]);
+  assert.deepEqual(show({ warning: "heavy" }), { tone: "alarm", label: "1 項警報", items: ["大雨特報"] });
+});
+
 test("noticeContent names water, rain and power alarms on their own", () => {
   assert.deepEqual(content({ water: "red" }).items, ["溪水位 2.95 m 紅色警戒"]);
   assert.deepEqual(content({ rain: "red" }).items, ["即將降雨"]);

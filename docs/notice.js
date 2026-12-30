@@ -1,5 +1,5 @@
 // Scheduled report tape: pure time and wording rules, shared with the tests.
-import { POWER_NAMES, WATER_NAMES } from "./alert.js";
+import { isHeavyRain, POWER_NAMES, WATER_NAMES } from "./alert.js";
 
 export const NOTICE_HOURS = [9, 12, 15, 17];
 export const NOTICE_MS = 5 * 60_000;
@@ -29,8 +29,9 @@ export function noticeSlot(now) {
 export function noticeContent(alert, { hasWarnings, stale, quakeLate }) {
   const warnings = alert?.warnings || [];
   const severe = warnings.filter((w) => w.severe);
-  const others = warnings.filter((w) => !w.severe);
-  const warningNames = [...severe, ...others].map((w) => w.name);
+  // Only what the dashboard itself counts as an alert: 濃霧特報 and the like do not
+  // change its background, so the tape must not call them alarms either.
+  const warningNames = [...severe, ...warnings.filter(isHeavyRain)].map((w) => w.name);
 
   const waterState = alert?.water?.state;
   const waterAlarm =
