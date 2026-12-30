@@ -109,9 +109,17 @@ actions.append(reset, notice, back, result);
 panel.append(actions);
 document.querySelector(".stage").append(panel);
 
-toggle.addEventListener("click", () => {
-  panel.hidden = !panel.hidden;
-  toggle.setAttribute("aria-expanded", String(!panel.hidden));
+function setPanelOpen(open) {
+  panel.hidden = !open;
+  toggle.setAttribute("aria-expanded", String(open));
+}
+
+toggle.addEventListener("click", () => setPanelOpen(panel.hidden));
+
+// "click", not "pointerdown": scrolling the phone layout must not close the menu.
+document.addEventListener("click", (event) => {
+  if (panel.hidden || panel.contains(event.target) || toggle.contains(event.target)) return;
+  setPanelOpen(false);
 });
 
 const strip = document.createElement("div");
