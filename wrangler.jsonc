@@ -5,11 +5,11 @@
   "compatibility_date": "2026-12-01",
   // DNS 紀錄與憑證由 Cloudflare 在部署時自動建立。
   "routes": [{ "pattern": "dashboard.voriens.dev", "custom_domain": true }],
-  // 所有資料：每小時 30 分起（UTC 的分鐘數與臺灣相同），因氣象署約 21 分才發布
-  // 當小時的整點觀測，見 README。分三次抓，每次運算時間才不會超過免費方案的 10 毫秒：
-  // 30 分氣象、32 分新街溪、34 分警特報；更改時 worker/index.js 的 STEPS 要一起改。
+  // 氣象：每小時 30 分（UTC 的分鐘數與臺灣相同），因氣象署約 21 分才發布當小時的
+  // 整點觀測，見 README。新街溪：每 10 分鐘，個位數 2 分。警特報：每 10 分鐘，個位數 4 分。
+  // 分開抓，每次運算時間才不會超過免費方案的 10 毫秒；更改時 worker/index.js 的 stepAt 要一起改。
   // 地震：每 5 分鐘，更改時 scripts/sources.mjs 的 QUAKE_CRON 要一起改。
-  "triggers": { "crons": ["30,32,34 * * * *", "*/5 * * * *"] },
+  "triggers": { "crons": ["2,4,12,14,22,24,30,32,34,42,44,52,54 * * * *", "*/5 * * * *"] },
   "assets": {
     "directory": "./docs",
     "binding": "ASSETS",

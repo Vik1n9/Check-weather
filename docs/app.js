@@ -414,7 +414,7 @@ function renderImagery() {
 }
 
 // ---- Water ----------------------------------------------------------------
-const WATER_LATE_MS = 2 * 3600_000; // more than one hourly refresh missed
+const WATER_LATE_MS = 2 * 3600_000; // far more than the 10-minute refresh; GitHub Pages is slower
 
 function renderWaterAge(water, now) {
   const at = Date.parse(water?.observedAtIso);

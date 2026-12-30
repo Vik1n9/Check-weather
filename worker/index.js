@@ -1,40 +1,43 @@
 // Cloudflare Worker: serves docs/ as the site and keeps the data fresh.
-// A Cron Trigger collects every source hourly into KV, in three runs two minutes
-// apart; /data/*.json is answered from there. A second trigger looks for earthquakes
-// every few minutes, as an hour would be too late for those. See wrangler.jsonc and
-// the README for deployment.
+// A Cron Trigger collects the weather hourly and the stream and the warnings every
+// 10 minutes into KV; /data/*.json is answered from there. A second trigger looks for
+// earthquakes every few minutes. See wrangler.jsonc and the README for deployment.
 import { collect } from "../scripts/collect.mjs";
 import { checkBackups, getPower, getQuakes, QUAKE_CRON } from "../scripts/sources.mjs";
 
 // The free plan allows 10 ms of CPU time per run, and one run for every source took
 // 13-34 ms (2026-12-30). So each run asks only some of them. The minutes are in
 // wrangler.jsonc; one cron expression, because an account can have five in total.
-const STEPS = [["weather"], ["water"], ["warnings", "power"]];
-const FIRST_MINUTE = 30;
-const STEP_MINUTES = 2;
-const stepAt = (minute) =>
-  STEPS[Math.min(STEPS.length - 1, Math.max(0, Math.floor((minute - FIRST_MINUTE) / STEP_MINUTES)))];
-
-// A step older than this means a cron run was missed (or none has happened yet).
-const OVERDUE_MS = 90 * 60_000;
+// The runs are two minutes apart, as each one rewrites the summary of the one before.
+// Each step has the age past which it missed its cron runs (or has not run yet).
+const OVERDUE_MS = {
+  weather: 90 * 60_000, // minute 30
+  water: 25 * 60_000, // minutes 2, 12, ... 52
+  warnings: 25 * 60_000, // minutes 4, 14, ... 54
+};
+const stepAt = (minute) => ({ 0: "weather", 2: "water" })[minute % 10] ?? "warnings";
+// Once an hour is enough for the copy of the power data in the summary (power.json is
+// newer) and for the stream history; more would use up the daily KV writes.
+const isHourly = (minute) => minute >= 30 && minute < 40;
 
 const QUAKES = "quakes.json";
 const QUAKE_BACKUPS = "quake-backups.json";
 const POWER = "power.json";
 
 // Runs one step and merges it into the stored summary. The metadata holds the time
-// of the last run of each step, by the name of its first source.
-async function refresh(env, step) {
+// of the last run of each step.
+async function refresh(env, step, hourly = true) {
+  const parts = step === "warnings" && hourly ? ["warnings", "power"] : [step];
   const { value: previous, metadata } = await env.DATA.getWithMetadata("summary.json", "json");
   const save = ({ summary }) => env.DATA.put("summary.json", JSON.stringify(summary), {
-    metadata: { steps: { ...metadata?.steps, [step[0]]: Date.now() } },
+    metadata: { steps: { ...metadata?.steps, [step]: Date.now() } },
   });
-  if (!step.includes("water")) return save(await collect(previous ?? {}, [], step));
+  if (step !== "water" || !hourly) return save(await collect(previous ?? {}, [], parts));
 
   // The very first run starts from the history committed with the site.
   const history = await env.DATA.get("water-history.json", "json")
     ?? await (await env.ASSETS.fetch("https://assets.local/data/water-history.json")).json();
-  const next = await collect(previous ?? {}, history, step);
+  const next = await collect(previous ?? {}, history, parts);
   await Promise.all([save(next), env.DATA.put("water-history.json", JSON.stringify(next.history))]);
 }
 
@@ -67,7 +70,7 @@ export default {
   async scheduled(controller, env) {
     const minute = new Date(controller.scheduledTime).getUTCMinutes();
     if (controller.cron !== QUAKE_CRON) {
-      await refresh(env, stepAt(minute));
+      await refresh(env, stepAt(minute), isHourly(minute));
       return;
     }
     const tasks = [checkQuakes(env)];
@@ -91,7 +94,7 @@ export default {
     const { value, metadata } = await env.DATA.getWithMetadata(file);
     if (file === "summary.json") {
       // One step per request; the page asks again within a minute.
-      const overdue = STEPS.find((step) => !(Date.now() - metadata?.steps?.[step[0]] < OVERDUE_MS));
+      const overdue = Object.keys(OVERDUE_MS).find((step) => !(Date.now() - metadata?.steps?.[step] < OVERDUE_MS[step]));
       if (overdue) ctx.waitUntil(refresh(env, overdue));
     }
     if (value == null && (file === QUAKES || file === QUAKE_BACKUPS || file === POWER))

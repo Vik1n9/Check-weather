@@ -7,7 +7,7 @@
 
 | 站台 | 資料更新 | 用途 |
 |---|---|---|
-| **https://dashboard.voriens.dev/**（Cloudflare Workers） | Cron Trigger 每小時 30–34 分；台電每 10 分鐘 | **電視看板** |
+| **https://dashboard.voriens.dev/**（Cloudflare Workers） | Cron Trigger：氣象每小時；新街溪、警特報、台電每 10 分鐘；地震每 5 分鐘 | **電視看板** |
 | [GitHub Pages](https://vik1n9.github.io/Check-weather/) | GitHub Actions，設定每小時，但可能延遲數小時 | 過渡／備用 |
 
 GitHub 排程為盡力而為：2026-12 設定為每 2 小時，實測間隔約 5–9 小時，不適合用來判斷 3 小時內的警示。
@@ -30,8 +30,8 @@ msedge --kiosk https://dashboard.voriens.dev/ --edge-kiosk-type=fullscreen
 若程式未能啟動（例如部署期間檔案尚未到齊），每 30 秒自動重試，直到恢復。
 網路或網站中斷時保留最後畫面，恢復後自動接續。版面以 1920×1080 設計並隨視窗等比縮放，
 Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動。
-更新間隔在 `wrangler.jsonc` 的 `crons`；警報最多延遲約 1 小時才會反映，地震另外每 5 分鐘檢查一次，台電每 10 分鐘。
-排在 30 分是因為氣象署約在 21 分才發布當小時的整點觀測：2026-06 至 12 月的 1,099 次抓取中，
+更新間隔在 `wrangler.jsonc` 的 `crons`；新街溪、警特報與台電每 10 分鐘抓一次，地震每 5 分鐘，氣象每小時。
+來源發布後，警報約 10 分鐘內反映；降雨機率隨氣象每小時更新。氣象排在 30 分是因為氣象署約在 21 分才發布當小時的整點觀測：2026-06 至 12 月的 1,099 次抓取中，
 20 分前從未取得，23–29 分取得率 94%，30–36 分 98%。半點觀測（約 51 分發布）9 月中以後時有時無，不予採用。
 
 ### 警示規則
@@ -99,7 +99,7 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
   2026-12-30 從 Cloudflare 也連續逾時，且地圖頁 317 KB，解析費時，因此優先讀取[「桃園市政府自建水位站」](https://data.gov.tw/dataset/178962)（同一測站編號，含水位、
   黃／紅警戒值、觀測時間與影像網址）。該資料集沒有兩岸高度與海拔高，
   剖面圖改用 `TARGET_STATION_SURVEY` 的固定值（海拔高 = 123.893 m + 水位）；測站若重新測量需手動更新。
-- **水位紀錄**：每次預抓把水位讀值累加到 `water-history.json`（保留 30 天）。頁面已不顯示累積水位圖。
+- **水位紀錄**：每小時把水位讀值累加到 `water-history.json`（保留 30 天；不隨 10 分鐘更新寫入，以節省 KV 寫入次數）。頁面已不顯示累積水位圖。
 - **台電負載**：[台電開放資料](https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json)，每 10 分鐘更新，
   約在標示時間後 4 分鐘上線；Worker 在每小時 5、15、…、55 分抓取，存為 `power.json`。
   儀表顏色依使用率漸變：80% 以下綠、91% 黃、95% 以上紅（`docs/gauge-color.js`）。
@@ -116,19 +116,19 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
 
 | 項目 | 每天 | 上限 |
 |---|---|---|
-| KV 寫入 | 約 576 次：地震 288、台電 144、每小時資料 120、備援檢查約 24 | [1,000](https://developers.cloudflare.com/kv/platform/limits/) |
+| KV 寫入 | 約 792 次：地震 288、台電 144、新街溪 144、警特報 144、氣象 24、水位紀錄 24、備援檢查約 24 | [1,000](https://developers.cloudflare.com/kv/platform/limits/) |
 | KV 讀取 | 約 5,100 次 | 100,000 |
 | Worker 請求 | 約 4,350 次 | [100,000](https://developers.cloudflare.com/workers/platform/limits/) |
 
 上限以整個 Cloudflare 帳號計。縮短更新間隔前先重算 KV 寫入次數。
 免費方案每次執行的運算時間上限為 [10 毫秒](https://developers.cloudflare.com/workers/platform/limits/)，整個帳號最多 5 個排程。
-2026-12-30 紀錄：一次抓完所有來源需 13–34 毫秒，所以每小時的資料分三次抓：30 分氣象、32 分新街溪、34 分警特報。
-三次寫在同一個 cron 式子，只算一個排程（`worker/index.js` 的 `STEPS`）。新增來源時放進最輕的一次，並查 log 的 `cpuTimeMs`。
+2026-12-30 紀錄：一次抓完所有來源需 13–34 毫秒，所以分開抓：氣象在 30 分，新街溪在個位數 2 分，警特報在個位數 4 分。
+全部寫在同一個 cron 式子，只算一個排程（`worker/index.js` 的 `stepAt`）。新增來源時放進最輕的一次，並查 log 的 `cpuTimeMs`。
 
 ## 架構
 
 ```
-Cloudflare Cron（每小時 30／32／34 分；地震每 5 分鐘、台電每 10 分鐘）→ worker/index.js → 寫入 KV → 回應 /data/*.json
+Cloudflare Cron（氣象每小時；新街溪、警特報、台電每 10 分鐘；地震每 5 分鐘）→ worker/index.js → 寫入 KV → 回應 /data/*.json
 GitHub Actions（每小時／可手動）→ scripts/prefetch.mjs → docs/data/（以下路徑）
   └─ 兩者共用 scripts/collect.mjs
        ├─ 氣象署 GT .js → 目前溫度                  → docs/data/summary.json

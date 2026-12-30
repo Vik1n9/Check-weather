@@ -1386,7 +1386,7 @@ test("parseForecastTemps reads the temperature row only", () => {
   assert.deepEqual(parseForecastTemps("<html></html>"), []);
 });
 
-const HOURLY_CRON = "30,32,34 * * * *";
+const DATA_CRON = "2,4,12,14,22,24,30,32,34,42,44,52,54 * * * *";
 const OPEN_DATA = `<DATA><STATION_ID>${TARGET_STATION_NO}</STATION_ID><STATION>新街橋</STATION>
 <DATATIME>2026-12-30 22:20:00</DATATIME><WATERHEIGHT_M>0.74</WATERHEIGHT_M></DATA>`;
 
@@ -1411,14 +1411,14 @@ function mockSources(t, { openData = OPEN_DATA } = {}) {
   return calls;
 }
 
-test("the hourly cron asks one group of sources per run and merges the results", async (t) => {
+test("the data cron asks one group of sources per run and merges the results", async (t) => {
   const calls = mockSources(t);
   const wrangler = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf-8");
-  assert.ok(wrangler.includes(`"${HOURLY_CRON}"`));
+  assert.ok(wrangler.includes(`"${DATA_CRON}"`));
   const env = { DATA: fakeKv({ "water-history.json": "[]" }) };
   const run = async (minute) => {
     calls.length = 0;
-    await worker.default.scheduled({ cron: HOURLY_CRON, scheduledTime: Date.parse(`2026-12-30T14:${minute}:42Z`) }, env);
+    await worker.default.scheduled({ cron: DATA_CRON, scheduledTime: Date.parse(`2026-12-30T14:${minute}:42Z`) }, env);
     return JSON.parse(env.DATA.store.get("summary.json"));
   };
 
@@ -1444,11 +1444,28 @@ test("the hourly cron asks one group of sources per run and merges the results",
   assert.deepEqual(Object.keys(env.DATA.metadata.get("summary.json").steps), ["weather", "water", "warnings"]);
 });
 
+test("the stream and the warnings run every 10 minutes, with one KV write per run", async (t) => {
+  const calls = mockSources(t);
+  const env = { DATA: fakeKv({ "water-history.json": "[]" }) };
+  const count = { weather: 0, water: 0, warnings: 0 };
+  for (const minute of DATA_CRON.split(" ")[0].split(",")) {
+    calls.length = env.DATA.puts.length = 0;
+    clearFetchCache(); // it lasts a minute; the real runs are further apart
+    const at = `2026-12-30T14:${minute.padStart(2, "0")}:42Z`;
+    await worker.default.scheduled({ cron: DATA_CRON, scheduledTime: Date.parse(at) }, env);
+    const step = calls.includes(WATER_OPENDATA_URL) ? "water" : calls.includes(CWA_WARN_TOWN_URL) ? "warnings" : "weather";
+    count[step] += 1;
+    assert.equal(calls.includes(POWER_URL), minute === "34");
+    assert.deepEqual([...env.DATA.puts].sort(), minute === "32" ? ["summary.json", "water-history.json"] : ["summary.json"]);
+  }
+  assert.deepEqual(count, { weather: 1, water: 6, warnings: 6 });
+});
+
 test("a failed source keeps its stored value, and winfo is asked when open data has no level", async (t) => {
   const calls = mockSources(t, { openData: "<html></html>" });
   const stored = { weather: { current: { temperatureC: "7" } }, warnings: { items: [], checkedAt: "x" } };
   const env = { DATA: fakeKv({ "water-history.json": "[]", "summary.json": JSON.stringify(stored) }) };
-  await worker.default.scheduled({ cron: HOURLY_CRON, scheduledTime: Date.parse("2026-12-30T14:32:42Z") }, env);
+  await worker.default.scheduled({ cron: DATA_CRON, scheduledTime: Date.parse("2026-12-30T14:32:42Z") }, env);
   assert.equal(calls.filter((link) => link.includes("winfo.tycg.gov.tw")).length, 3);
   const summary = JSON.parse(env.DATA.store.get("summary.json"));
   assert.deepEqual(summary.weather, stored.weather);
@@ -1468,4 +1485,12 @@ test("reading the summary runs one overdue step at a time", async (t) => {
   assert.deepEqual(await read(), [1, ["weather", "water"]]);
   assert.deepEqual(await read(), [1, ["weather", "water", "warnings"]]);
   assert.deepEqual(await read(), [0, ["weather", "water", "warnings"]]);
+  // Two missed runs make the 10-minute steps overdue, but not the hourly weather.
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 30 * 60_000);
+  const { steps } = env.DATA.metadata.get("summary.json");
+  await read();
+  const after = env.DATA.metadata.get("summary.json").steps;
+  assert.equal(after.weather, steps.weather);
+  assert.ok(after.water > steps.water);
 });
