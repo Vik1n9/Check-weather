@@ -367,7 +367,7 @@ test("evaluateAlert includes the stream's own warning levels", () => {
   assert.equal(run("0.8m", { pop: 90 }).level, "yellow");
   assert.equal(run("2.95m", { items: [{ severe: true }] }).level, "severe");
 
-  assert.equal(run("0.8m", { age: 4 }).water.state, "unknown");
+  assert.equal(run("0.8m", { age: 4 }).water.state, "normal"); // age does not change the level
   assert.equal(run("0.8m", { age: 4 }).level, "normal"); // noted in text, background unchanged
   assert.equal(run("2.95m", { age: 4 }).level, "red"); // an old high reading keeps alerting
   assert.equal(run("0.8m", { water: { found: false } }).water.state, "unknown");

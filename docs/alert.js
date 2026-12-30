@@ -24,7 +24,6 @@ export function maxRainWithin(slots, hours, now) {
   return { max: hits.length ? Math.max(...hits.map((s) => s.pop)) : null, complete: covered >= until };
 }
 
-const WATER_STALE_MS = 3 * HOUR;
 const POWER_STALE_MS = 3 * HOUR;
 
 const finite = (value) => {
@@ -54,9 +53,8 @@ export function evaluatePower(power, now = Date.now()) {
 }
 
 // The stream against its official 警戒 levels: red, yellow, normal or unknown.
-// An old high reading keeps alerting (a gauge can fail in the flood it measures),
-// but an old low one is no proof that all is well.
-export function evaluateWater(water, now = Date.now()) {
+// The latest reading decides, however old it is; the card shows its age in red.
+export function evaluateWater(water) {
   const level = water?.found ? parseFloat(water.level) : NaN;
   const { yellowAlertM: yellow, redAlertM: red } = water?.chart || {};
   const known = Number.isFinite(level) && Number.isFinite(yellow) && Number.isFinite(red);
@@ -64,7 +62,6 @@ export function evaluateWater(water, now = Date.now()) {
     !known ? "unknown"
     : level >= red ? "red"
     : level >= yellow ? "yellow"
-    : now - Date.parse(water.observedAtIso) > WATER_STALE_MS ? "unknown"
     : "normal";
   return { state, level, yellow, red };
 }
@@ -124,7 +121,7 @@ export function evaluateAlert(data, now = Date.now(), quakes = []) {
     : yellow.complete ? "normal"
     : "unknown";
 
-  const water = evaluateWater(data?.water, now);
+  const water = evaluateWater(data?.water);
   const power = evaluatePower(data?.power, now);
   const powerLevel =
     power.state === "red" || power.state === "black" ? "red"

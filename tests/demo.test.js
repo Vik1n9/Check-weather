@@ -20,7 +20,7 @@ test("each option of each category gives the expected alert result", () => {
       normal: ["normal", "normal", "normal"],
       yellow: ["yellow", "normal", "yellow"],
       red: ["red", "normal", "red"],
-      stale: ["normal", "normal", "unknown"],
+      stale: ["normal", "normal", "normal"],
       missing: ["normal", "normal", "unknown"],
     },
     power: {
