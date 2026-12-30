@@ -5,19 +5,18 @@ const CAMERAS = [
   { id: "north", url: `${STREAMS}/camera356/live.m3u8` }, // 北側路口, 往南拍
 ];
 
-const HLS_SRC = "https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.light.min.js";
-const HLS_SRI = "sha384-/BeMujhYypqhHfF/9NoUd/mu4azOqthJxhAorPzxz/v+J/NBslwnsuXAKDjKNGMv";
+// hls.js 1.7.5, served with the site so that the cameras need no other host.
+const HLS_SRC = new URL("./vendor/hls.light.min.js", import.meta.url).href;
 
 const WATCH_MS = 5_000;
 const STALL_MS = 30_000; // a segment lasts about 6 s, so this is a real stop
 
 const $ = (id) => document.getElementById(id);
 
-function loadScript(src, integrity) {
+function loadScript(src) {
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
     script.src = src;
-    if (integrity) Object.assign(script, { integrity, crossOrigin: "anonymous" });
     script.onload = resolve;
     script.onerror = () => {
       script.remove();
@@ -46,7 +45,7 @@ async function connect(camera) {
   const attempt = camera.attempt = (camera.attempt ?? 0) + 1;
   setState(camera, "loading", "連線中…");
   if (!window.Hls) {
-    hlsScript ??= loadScript(HLS_SRC, HLS_SRI);
+    hlsScript ??= loadScript(HLS_SRC);
     await hlsScript.catch(() => { hlsScript = null; }); // the next attempt loads it again
     if (attempt !== camera.attempt) return; // a later attempt took over meanwhile
   }

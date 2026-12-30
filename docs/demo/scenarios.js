@@ -82,6 +82,7 @@ export const CATEGORIES = [
     options: [
       { value: "ok", label: "正常" },
       { value: "stale", label: "資料過舊" },
+      { value: "weatherLate", label: "氣象停止更新" },
       { value: "quakeLate", label: "地震偵測中斷" },
     ],
   },
@@ -312,6 +313,7 @@ export function buildData(selection, now, quakeAt = now) {
   const generatedAt = new Date(stale ? nowMs - 4 * HOUR : nowMs).toISOString();
   const warningsCheckedAt = new Date(stale ? nowMs - 4 * HOUR : nowMs).toISOString();
   const quakesCheckedAt = new Date(chosen.system === "quakeLate" ? nowMs - HOUR : nowMs).toISOString();
+  const weatherMs = chosen.system === "weatherLate" ? nowMs - 5 * HOUR : nowMs;
   const power = powerData(chosen.power, nowMs);
   const reservoir = reservoirData(chosen.reservoir, nowMs);
 
@@ -319,7 +321,9 @@ export function buildData(selection, now, quakeAt = now) {
     summary: {
       weather: {
         station: "農工中心",
-        observedAt: taipeiStamp(nowMs),
+        observedAt: taipeiStamp(weatherMs).slice(0, 16),
+        observedAtIso: new Date(weatherMs).toISOString(),
+        forecastAt: new Date(weatherMs).toISOString(),
         current: {
           temperatureC: "16",
           apparentTemperatureC: "17",

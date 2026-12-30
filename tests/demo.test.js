@@ -57,6 +57,7 @@ test("each option of each category gives the expected alert result", () => {
     system: {
       ok: ["normal", "normal", "normal"],
       stale: ["normal", "normal", "normal"],
+      weatherLate: ["unknown", "unknown", "normal"],
       quakeLate: ["normal", "normal", "normal"],
     },
   };

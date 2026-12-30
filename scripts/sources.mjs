@@ -205,6 +205,18 @@ export function parseForecastTemps(html) {
   )].map((m) => ({ date: dayDate[m[1]] ?? "", hour: `${m[2]}:00`, temperatureC: Number(m[3]) }));
 }
 
+// "12/31 (四) 02:00", without a year: the year that lands closest to now.
+export function parseObservedTime(label, now = Date.now()) {
+  const m = String(label ?? "").match(/^\s*(\d{1,2})\/(\d{1,2})\D+(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const [month, day, hour, minute] = m.slice(1).map(Number);
+  const year = new Date(now).getUTCFullYear();
+  const [at] = [year - 1, year, year + 1]
+    .map((y) => Date.UTC(y, month - 1, day, hour - 8, minute))
+    .sort((a, b) => Math.abs(a - now) - Math.abs(b - now));
+  return new Date(at).toISOString();
+}
+
 export async function getWeather() {
   // CWA also has one file with this forecast for every station, but it is 394 KB, and
   // the Worker has 10 ms of CPU time per run. The two agreed in all 40 values (2026-12-30).
@@ -214,11 +226,13 @@ export async function getWeather() {
   if (!forecast.length) throw new Error(`CWA station ${TARGET_PID} has no forecast`);
 
   const now = readScriptVar(gtScript, "GT", TARGET_PID) || {};
+  const observedAt = htmlText(readScriptVar(gtScript, "GT_Time")?.C || "");
   return {
     station: "農工中心",
     pid: TARGET_PID,
     source,
-    observedAt: htmlText(readScriptVar(gtScript, "GT_Time")?.C || ""),
+    observedAt,
+    observedAtIso: parseObservedTime(observedAt),
     current: {
       temperatureC: now.C_T,
       apparentTemperatureC: now.C_AT,

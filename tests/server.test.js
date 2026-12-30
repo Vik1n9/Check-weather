@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import {
@@ -13,6 +14,7 @@ import {
   parseForecastTemps,
   parseRainSlots,
   parseWarnings,
+  parseObservedTime,
   parseTaipeiTime,
   parsePower,
   appendWaterHistory,
@@ -314,6 +316,34 @@ test("evaluateAlert applies the 3 h / 5 h rain windows and warning priority", ()
   assert.equal(level([[0, 6, 90]], [severe]), "severe");
   assert.equal(level([[0, 6, 90]], [{ ...severe, validTo: at(-1) }]), "red"); // expired
   assert.equal(level([[0, 6, 10]], [{ ...severe, severe: false }]), "normal");
+});
+
+test("a forecast that is no longer updated cannot say normal, but it can still warn", () => {
+  const now = Date.parse("2026-12-31T00:00:00Z");
+  const at = (h) => new Date(now + h * 3600_000).toISOString();
+  const alert = (pop, age, more = {}) => evaluateAlert({
+    weather: { rainSlots: [{ start: at(-9), end: at(9), pop }], forecastAt: age == null ? undefined : at(-age) }, ...more,
+  }, now);
+  assert.equal(alert(10, 2.9).level, "normal");
+  assert.equal(alert(10, 3.1).level, "unknown");
+  assert.equal(alert(10, 3.1).forecastLate, true);
+  assert.equal(alert(90, 3.1).level, "red"); // a warning must not end because the source did
+  assert.equal(alert(10, null).level, "normal"); // stored before forecastAt existed
+  const warnings = { items: [{ code: "W26-1", name: "大雨特報", severe: false }] };
+  assert.equal(alert(10, 3.1, { warnings }).level, "red"); // other alerts are not affected
+});
+
+test("parseObservedTime finds the year of the station's time", () => {
+  const now = Date.parse("2026-12-31T18:30:00Z"); // 2027-01-01 02:30 in Taipei
+  assert.equal(parseObservedTime("01/01 (五) 02:00", now), "2026-12-31T18:00:00.000Z");
+  assert.equal(parseObservedTime("12/31 (四) 23:00", now), "2026-12-31T15:00:00.000Z");
+  assert.equal(parseObservedTime("12/31 (四) 23:00", now + 5 * 3600_000), "2026-12-31T15:00:00.000Z");
+  assert.equal(parseObservedTime("", now), null);
+});
+
+test("the camera player is the published hls.js 1.7.5 file", async () => {
+  const file = await readFile(new URL("../docs/vendor/hls.light.min.js", import.meta.url));
+  assert.equal(createHash("sha384").update(file).digest("base64"), "/BeMujhYypqhHfF/9NoUd/mu4azOqthJxhAorPzxz/v+J/NBslwnsuXAKDjKNGMv");
 });
 
 test("readScriptVar reads literals without executing the script", () => {
@@ -1427,6 +1457,7 @@ test("the data cron asks one group of sources per run and merges the results", a
   assert.ok(calls.every((link) => link.startsWith("https://www.cwa.gov.tw/")));
   assert.equal(summary.weather.current.temperatureC, "19");
   assert.equal(summary.warnings, null);
+  assert.ok(Date.now() - Date.parse(summary.weather.forecastAt) < 60_000);
 
   summary = await run(32);
   assert.deepEqual(calls, [WATER_OPENDATA_URL]); // winfo is not asked while open data works

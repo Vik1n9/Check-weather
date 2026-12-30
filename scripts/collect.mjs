@@ -39,10 +39,12 @@ async function prefetchWeather() {
   return {
     station: weather.station,
     observedAt: weather.observedAt,
+    observedAtIso: weather.observedAtIso, // the page tells by it when the station has stopped
     current: weather.current,
     today,
     // null when the forecast module was down; collect() then keeps the last one.
     rainSlots: rainSlots.length ? rainSlots : null,
+    forecastAt: new Date().toISOString(), // when rainSlots was read
     source: weather.source,
   };
 }
@@ -117,8 +119,12 @@ export async function collect(previous = {}, history = [], parts = Object.keys(S
   const { weather: weatherR = kept, water: waterR = kept, warnings: warningsR = kept, power: powerR = kept } = results;
 
   const weather = weatherR.status === "fulfilled" ? weatherR.value : previous.weather ?? null;
-  // Slots are absolute times, so an older forecast stays usable until it runs out.
-  if (weatherR.status === "fulfilled" && !weather.rainSlots) weather.rainSlots = previous.weather?.rainSlots ?? null;
+  // Slots are absolute times, so the last forecast is kept, with its own time: the
+  // page does not call it "no rain" once it is too old.
+  if (weatherR.status === "fulfilled" && !weather.rainSlots) {
+    weather.rainSlots = previous.weather?.rainSlots ?? null;
+    weather.forecastAt = previous.weather?.forecastAt ?? null;
+  }
 
   const summary = {
     weather,

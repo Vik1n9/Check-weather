@@ -6,11 +6,13 @@
 //            or rain probability at or above the threshold within the next 3 hours,
 //            or 新街溪 at or above its 紅色警戒 level
 //   yellow   … within the next 5 hours, or at or above 黃色警戒
-//   unknown  no forecast covering the next 5 hours, so "no alert" cannot be claimed
+//   unknown  no forecast covering the next 5 hours, or one that was read more than
+//            3 hours ago, so "no alert" cannot be claimed
 //   normal
 export const RAIN_THRESHOLD = 70; // percent; alerts at this value and above, see the README
 export const RED_HOURS = 3;
 export const YELLOW_HOURS = 5;
+export const FORECAST_LATE_MS = 3 * 3600_000; // read hourly; past the red-alert horizon
 
 export const WATER_NAMES = { red: "紅色警戒", yellow: "黃色警戒" };
 export const POWER_NAMES = {
@@ -123,10 +125,12 @@ export function evaluateAlert(data, now = Date.now(), quakes = []) {
     ...(data?.warnings?.items || []).filter((w) => !w.validTo || Date.parse(w.validTo) > now),
   ];
 
+  // An old forecast can still warn, but it cannot say that there is nothing to warn of.
+  const forecastLate = now - Date.parse(data?.weather?.forecastAt) > FORECAST_LATE_MS;
   const rainLevel =
     red.max >= RAIN_THRESHOLD ? "red"
     : yellow.max >= RAIN_THRESHOLD ? "yellow"
-    : yellow.complete ? "normal"
+    : yellow.complete && !forecastLate ? "normal"
     : "unknown";
 
   const water = evaluateWater(data?.water);
@@ -144,6 +148,7 @@ export function evaluateAlert(data, now = Date.now(), quakes = []) {
       : either("yellow") ? "yellow"
       : rainLevel,
     rainLevel,
+    forecastLate,
     water,
     power,
     warnings,

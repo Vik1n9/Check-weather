@@ -1,4 +1,4 @@
-import { activeQuakes, evaluateAlert, evaluatePower, evaluateWater, isHeavyRain, POWER_NAMES, quakeMoreText, RAIN_THRESHOLD, WATER_NAMES } from "./alert.js";
+import { activeQuakes, evaluateAlert, evaluatePower, evaluateWater, isHeavyRain, POWER_NAMES, quakeMoreText, FORECAST_LATE_MS, RAIN_THRESHOLD, WATER_NAMES } from "./alert.js";
 import { ALARM_NOTICE_MS, currentAlarms, NOTICE_MS, noticeContent, noticeSlot, trackAlarms } from "./notice.js";
 import { tempColor } from "./temp-color.js";
 import { powerColor, reservoirColor } from "./gauge-color.js";
@@ -11,6 +11,7 @@ const TICK_MS = 15_000;
 const STALE_MS = 3 * 3600_000; // past the red-alert horizon the data cannot be trusted
 const QUAKE_LATE_MS = 30 * 60_000; // several of the 5-minute checks missed
 const POWER_LATE_MS = 1 * 3600_000; // more than five 10-minute updates missed
+const WEATHER_LATE_MS = 3 * 3600_000; // more than one hourly reading missed
 const RESERVOIR_LATE_MS = 12 * 3600_000;
 
 // Fixed-name "latest" files, loaded straight from 氣象署 as plain images so they
@@ -41,11 +42,12 @@ let loadError = "";
 let loaded = false; // the tape waits for the first load so it never flashes a placeholder
 
 // ---- Alert ----------------------------------------------------------------
-function rainText({ rainLevel, rain3h, rain5h }) {
-  if (rainLevel === "red") return `3 小時內降雨機率 ${rain3h}%`;
-  if (rainLevel === "yellow") return `5 小時內降雨機率 ${rain5h}%`;
+function rainText({ rainLevel, forecastLate, rain3h, rain5h }) {
+  const old = forecastLate ? "（預報未更新）" : "";
+  if (rainLevel === "red") return `3 小時內降雨機率 ${rain3h}%${old}`;
+  if (rainLevel === "yellow") return `5 小時內降雨機率 ${rain5h}%${old}`;
   if (rainLevel === "normal") return `未來 5 小時降雨機率最高 ${rain5h}%`;
-  return "降雨預報資料不足，無法判斷";
+  return forecastLate ? "降雨預報停止更新，無法判斷" : "降雨預報資料不足，無法判斷";
 }
 
 const POWER_STATE_NAMES = {
@@ -357,7 +359,11 @@ function dataHealth(now) {
   const old = times.length > 0 && age > STALE_MS;
   const stale = !times.length || old || !data?.warnings;
   const quakeLate = !(now - Date.parse(quakes?.checkedAt) < QUAKE_LATE_MS);
-  return { times, age, stale, old, quakeLate };
+  // The other sources keep generatedAt fresh, so the weather is judged by its own times.
+  const weather = data?.weather;
+  const weatherLate = now - Date.parse(weather?.observedAtIso) > WEATHER_LATE_MS
+    || now - Date.parse(weather?.forecastAt) > FORECAST_LATE_MS;
+  return { times, age, stale, old, weatherLate, quakeLate };
 }
 
 function renderStatus(now) {
@@ -370,9 +376,11 @@ function renderStatus(now) {
     el.classList.toggle("stale", Boolean(loadError));
     return;
   }
-  const { times, age, stale, quakeLate } = dataHealth(now);
-  el.classList.toggle("stale", stale || quakeLate);
-  el.textContent = `${stale ? "資料過舊，警示可能漏報・" : quakeLate ? "地震偵測中斷・" : ""}更新於 ${times.length ? ago(age) : "--"}`;
+  const { times, age, stale, weatherLate, quakeLate } = dataHealth(now);
+  el.classList.toggle("stale", stale || weatherLate || quakeLate);
+  const problems = stale ? ["資料過舊，警示可能漏報"]
+    : [weatherLate && "氣象停止更新", quakeLate && "地震偵測中斷"].filter(Boolean);
+  el.textContent = `${problems.map((problem) => `${problem}・`).join("")}更新於 ${times.length ? ago(age) : "--"}`;
 }
 
 // ---- Weather --------------------------------------------------------------
@@ -391,7 +399,14 @@ function renderWeather(weather) {
   renderTemp("currentAt", current.apparentTemperatureC);
   text("currentRh", withUnit(current.humidityPercent, "%"));
   text("currentRain", withUnit(current.hourlyRainMm, " mm"));
-  text("weatherObserved", weather?.observedAt ? `觀測 ${weather.observedAt}` : "無資料");
+}
+
+function renderWeatherAge(weather, now) {
+  const at = Date.parse(weather?.observedAtIso);
+  const late = now - at > WEATHER_LATE_MS;
+  $("weatherObserved").classList.toggle("late", late);
+  text("weatherObserved", weather?.observedAt
+    ? `觀測 ${weather.observedAt}${late ? `（${ago(now - at)}）` : ""}` : "無資料");
 }
 
 // True when an image is due: a new hour has begun, or it is not showing.
@@ -590,6 +605,7 @@ function tick() {
   const now = Date.now();
   renderStatus(now);
   renderAlert(now);
+  renderWeatherAge(data?.weather, now);
   renderWaterAge(data?.water, now);
   renderPowerAge(data?.power, now);
   renderReservoirAge(data?.reservoir, now);
