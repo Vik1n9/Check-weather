@@ -12,6 +12,14 @@ export const RAIN_THRESHOLD = 70; // percent; alerts at this value and above, se
 export const RED_HOURS = 3;
 export const YELLOW_HOURS = 5;
 
+export const WATER_NAMES = { red: "紅色警戒", yellow: "黃色警戒" };
+export const POWER_NAMES = {
+  yellow: "供電吃緊（黃燈）",
+  orange: "供電警戒（橘燈）",
+  red: "限電警戒（紅燈）",
+  black: "限電準備（黑燈）",
+};
+
 const HOUR = 3600_000;
 
 // Highest probability among the slots overlapping [now, now + hours), or null

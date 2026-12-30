@@ -88,6 +88,15 @@ reset.id = "demoReset";
 reset.textContent = "全部恢復正常";
 reset.addEventListener("click", resetAll);
 
+const notice = document.createElement("button");
+notice.type = "button";
+notice.id = "demoNotice";
+notice.textContent = "顯示定時回報";
+notice.addEventListener("click", async () => {
+  const app = await import("../app.js");
+  app.showNoticeNow();
+});
+
 const result = document.createElement("p");
 result.id = "demoResult";
 const actions = document.createElement("div");
@@ -96,7 +105,7 @@ const back = document.createElement("a");
 back.id = "demoBack";
 back.href = document.baseURI; // the real dashboard, see build-demo.mjs
 back.textContent = "回正式看板";
-actions.append(reset, back, result);
+actions.append(reset, notice, back, result);
 panel.append(actions);
 document.querySelector(".stage").append(panel);
 

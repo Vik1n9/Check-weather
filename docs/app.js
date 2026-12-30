@@ -1,4 +1,5 @@
-import { activeQuakes, evaluateAlert, evaluatePower, evaluateWater, isHeavyRain, quakeMoreText, RAIN_THRESHOLD } from "./alert.js";
+import { activeQuakes, evaluateAlert, evaluatePower, evaluateWater, isHeavyRain, POWER_NAMES, quakeMoreText, RAIN_THRESHOLD, WATER_NAMES } from "./alert.js";
+import { NOTICE_MS, noticeContent, noticeSlot } from "./notice.js";
 import { tempColor } from "./temp-color.js";
 import { powerColor, reservoirColor } from "./gauge-color.js";
 import { refreshReservoir, storedReservoir } from "./reservoir.js";
@@ -37,6 +38,7 @@ function ago(ms) {
 let data = null;
 let quakes = null;
 let loadError = "";
+let loaded = false; // the tape waits for the first load so it never flashes a placeholder
 
 // ---- Alert ----------------------------------------------------------------
 function rainText({ rainLevel, rain3h, rain5h }) {
@@ -46,13 +48,6 @@ function rainText({ rainLevel, rain3h, rain5h }) {
   return "降雨預報資料不足，無法判斷";
 }
 
-const WATER_NAMES = { red: "紅色警戒", yellow: "黃色警戒" };
-const POWER_NAMES = {
-  yellow: "供電吃緊（黃燈）",
-  orange: "供電警戒（橘燈）",
-  red: "限電警戒（紅燈）",
-  black: "限電準備（黑燈）",
-};
 const POWER_STATE_NAMES = {
   normal: "供電充裕",
   yellow: "供電吃緊",
@@ -133,6 +128,7 @@ function renderAlert(now) {
   $("rain3Tile").classList.toggle("over", alert.rain3h >= RAIN_THRESHOLD);
   $("rain5Tile").classList.toggle("over", alert.rain3h >= RAIN_THRESHOLD);
   $("rain5Tile").classList.toggle("near", alert.rainLevel === "yellow");
+  renderNotice(now, alert, shown);
 }
 
 // ---- Earthquake pop-up ----------------------------------------------------
@@ -200,11 +196,111 @@ function renderQuake(shown) {
 }
 
 $("quakeClose").addEventListener("click", closeQuake);
+
+// ---- Scheduled report tape ------------------------------------------------
+// Remembered across reloads, so an update of the page does not reopen a slot
+// the viewer already closed.
+const CLOSED_NOTICE_KEY = "closedNotice";
+let closedNotice = null;
+try {
+  closedNotice = localStorage.getItem(CLOSED_NOTICE_KEY) || null;
+} catch { /* storage unavailable: remembered until the next reload */ }
+let shownNoticeId = null;
+let noticeKey = "";
+let demoSlot = null;
+let demoSeq = 0;
+
+function noticeFits(el) {
+  if (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) return false;
+  const box = el.getBoundingClientRect();
+  for (const span of el.children) {
+    const rect = span.getBoundingClientRect();
+    if (rect.left < box.left - 0.5 || rect.right > box.right + 0.5
+      || rect.top < box.top - 0.5 || rect.bottom > box.bottom + 0.5) return false;
+  }
+  return true;
+}
+
+function fitNoticeText() {
+  const el = $("noticeText");
+  const trySize = (hundredths, wrap) => {
+    el.style.whiteSpace = wrap ? "normal" : "nowrap";
+    el.style.flexWrap = wrap ? "wrap" : "nowrap";
+    el.style.fontSize = `${hundredths / 100}rem`;
+    return noticeFits(el);
+  };
+  for (let h = 120; h >= 60; h -= 2) if (trySize(h, false)) return;
+  for (let h = 80; h >= 24; h -= 2) if (trySize(h, true)) return;
+}
+
+function renderNotice(now, alert, quakeShown) {
+  const box = $("notice");
+  if (demoSlot && now >= demoSlot.until) demoSlot = null;
+  const slot = demoSlot || noticeSlot(now);
+  const hide = !slot || closedNotice === slot.id || Boolean(quakeShown) || !loaded;
+  if (hide) {
+    box.hidden = true;
+    return;
+  }
+
+  const health = dataHealth(now);
+  const content = noticeContent(alert, {
+    hasWarnings: Boolean(data?.warnings),
+    stale: health.stale,
+    quakeLate: health.quakeLate,
+  });
+  const wasHidden = box.hidden;
+  box.hidden = false;
+  box.dataset.tone = content.tone;
+  shownNoticeId = slot.id;
+  text("noticeLabel", content.label);
+  text("noticeUntil", `${fmtTime.format(slot.until)} 自動關閉`);
+
+  const key = `${content.tone}\n${content.label}\n${content.items.join("\n")}`;
+  const changed = key !== noticeKey;
+  if (changed) {
+    noticeKey = key;
+    const textEl = $("noticeText");
+    textEl.replaceChildren(...content.items.map((item, index) => {
+      const span = document.createElement("span");
+      span.textContent = index < content.items.length - 1 ? `${item}・` : item;
+      return span;
+    }));
+  }
+  if (wasHidden || changed) fitNoticeText();
+  if (wasHidden) $("noticeClose").focus({ preventScroll: true });
+}
+
+function closeNotice() {
+  if (!shownNoticeId) return;
+  closedNotice = shownNoticeId;
+  try {
+    localStorage.setItem(CLOSED_NOTICE_KEY, closedNotice);
+  } catch { /* storage unavailable: remembered until the next reload */ }
+  tick();
+}
+
+$("noticeClose").addEventListener("click", closeNotice);
 addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !$("quake").hidden) closeQuake();
+  if (event.key !== "Escape") return;
+  if (!$("quake").hidden) closeQuake();
+  else if (!$("notice").hidden) closeNotice();
+});
+addEventListener("resize", () => {
+  if (!$("notice").hidden) fitNoticeText();
 });
 
 // ---- Clock and data age ---------------------------------------------------
+// Shared by the status line and the scheduled tape so both judge the data alike.
+function dataHealth(now) {
+  // Warnings carry their own time: a failed fetch keeps the previous list.
+  const times = [Date.parse(data?.generatedAt), Date.parse(data?.warnings?.checkedAt)].filter(Number.isFinite);
+  const age = now - Math.min(...times);
+  const stale = !times.length || age > STALE_MS || !data?.warnings;
+  const quakeLate = !(now - Date.parse(quakes?.checkedAt) < QUAKE_LATE_MS);
+  return { times, age, stale, quakeLate };
+}
+
 function renderStatus(now) {
   text("clockTime", fmtTime.format(now));
   text("clockDate", fmtDate.format(now));
@@ -215,11 +311,7 @@ function renderStatus(now) {
     el.classList.toggle("stale", Boolean(loadError));
     return;
   }
-  // Warnings carry their own time: a failed fetch keeps the previous list.
-  const times = [Date.parse(data.generatedAt), Date.parse(data.warnings?.checkedAt)].filter(Number.isFinite);
-  const age = now - Math.min(...times);
-  const stale = !times.length || age > STALE_MS || !data.warnings;
-  const quakeLate = !(now - Date.parse(quakes?.checkedAt) < QUAKE_LATE_MS);
+  const { times, age, stale, quakeLate } = dataHealth(now);
   el.classList.toggle("stale", stale || quakeLate);
   el.textContent = `${stale ? "資料過舊，警示可能漏報・" : quakeLate ? "地震偵測中斷・" : ""}更新於 ${times.length ? ago(age) : "--"}`;
 }
@@ -486,6 +578,7 @@ async function load() {
     console.error(error);
   }
   renderImagery();
+  loaded = true;
   tick();
 }
 
@@ -493,7 +586,7 @@ async function load() {
 // The TV page is never reloaded by hand, so it reloads itself once a new version
 // is deployed. index.html is left out: the CDN may inject per-request markup
 // there, which would look like an endless stream of updates.
-const CODE_FILES = ["./app.js", "./alert.js", "./cameras.js", "./gauge-color.js", "./temp-color.js", "./styles.css"];
+const CODE_FILES = ["./app.js", "./alert.js", "./notice.js", "./cameras.js", "./gauge-color.js", "./temp-color.js", "./styles.css"];
 let runningCode = null;
 
 async function readCode(cache) {
@@ -523,5 +616,12 @@ setInterval(reloadIfUpdated, CODE_POLL_MS);
 window.dashboardStarted = true; // stops the recovery timer in index.html
 setInterval(tick, TICK_MS);
 
+// DEMO-ONLY: the test page (demo/) opens the tape outside its scheduled hours.
+function showNoticeNow() {
+  const now = Date.now();
+  demoSlot = { id: `demo-${now}-${++demoSeq}`, until: now + NOTICE_MS };
+  tick();
+}
+
 // DEMO-ONLY: the test page (demo/) calls this to show new simulated data immediately.
-export { load };
+export { load, showNoticeNow };
