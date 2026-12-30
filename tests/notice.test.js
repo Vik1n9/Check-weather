@@ -124,6 +124,15 @@ test("stale data and a late quake check are unknown reasons in order", () => {
   });
 });
 
+test("a failed first load lists every missing source instead of stale", () => {
+  const alert = evaluateAlert(null, NOW, []);
+  assert.deepEqual(noticeContent(alert, { hasWarnings: false, stale: false, quakeLate: false }), {
+    tone: "unknown",
+    label: "資料不足",
+    items: ["特報、降雨預報、水位、電力資料不足，無法確認是否正常"],
+  });
+});
+
 test("missing data names each missing source in order", () => {
   assert.deepEqual(
     content({ rain: "unknown", water: "missing", power: "stale", warning: "none" }, { hasWarnings: false }),

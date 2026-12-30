@@ -204,7 +204,7 @@ npm test                          # 解析邏輯單元測試
 2. 刪除共用檔案中的測試內容。`git grep -n DEMO-ONLY` 會列出程式中的位置：
    - `docs/index.html`：標有 `DEMO-ONLY` 的「測試」按鈕一行。
    - `docs/styles.css`：`DEMO-ONLY start` 到 `DEMO-ONLY end` 之間的內容。
-   - `docs/app.js`：最後的 `DEMO-ONLY` 註解、`export { load };` 與 `showNoticeNow`。
+   - `docs/app.js`：最後的 `DEMO-ONLY` 註解、`export { load };` 與 `showNoticeNow`、`demoSlot`。
    - `package.json`：`demo:build` 指令。
    - `server.js`：檔案開頭關於測試頁面的說明。
    - `README.md`：本章、「警示規則」中提到「測試」按鈕的一行、「架構」中的測試頁面一行。

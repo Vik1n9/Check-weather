@@ -494,6 +494,7 @@ h2 small { margin-left: 0.08rem; font-size: 0.18rem; font-weight: 400; color: va
   overflow: hidden;
 }
 #noticeText span { flex: none; white-space: nowrap; }
+#noticeText.wrap span { flex: 0 1 auto; max-width: 100%; white-space: normal; }
 
 .notice-right {
   display: flex;

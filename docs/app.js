@@ -128,7 +128,7 @@ function renderAlert(now) {
   $("rain3Tile").classList.toggle("over", alert.rain3h >= RAIN_THRESHOLD);
   $("rain5Tile").classList.toggle("over", alert.rain3h >= RAIN_THRESHOLD);
   $("rain5Tile").classList.toggle("near", alert.rainLevel === "yellow");
-  renderNotice(now, alert, shown);
+  renderNotice(now, alert, shown.length > 0);
 }
 
 // ---- Earthquake pop-up ----------------------------------------------------
@@ -207,8 +207,8 @@ try {
 } catch { /* storage unavailable: remembered until the next reload */ }
 let shownNoticeId = null;
 let noticeKey = "";
-let demoSlot = null;
-let demoSeq = 0;
+let demoSlot = null; // DEMO-ONLY
+let demoSeq = 0; // DEMO-ONLY
 
 function noticeFits(el) {
   if (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) return false;
@@ -226,6 +226,7 @@ function fitNoticeText() {
   const trySize = (hundredths, wrap) => {
     el.style.whiteSpace = wrap ? "normal" : "nowrap";
     el.style.flexWrap = wrap ? "wrap" : "nowrap";
+    el.classList.toggle("wrap", wrap);
     el.style.fontSize = `${hundredths / 100}rem`;
     return noticeFits(el);
   };
@@ -235,9 +236,9 @@ function fitNoticeText() {
 
 function renderNotice(now, alert, quakeShown) {
   const box = $("notice");
-  if (demoSlot && now >= demoSlot.until) demoSlot = null;
-  const slot = demoSlot || noticeSlot(now);
-  const hide = !slot || closedNotice === slot.id || Boolean(quakeShown) || !loaded;
+  if (demoSlot && now >= demoSlot.until) demoSlot = null; // DEMO-ONLY
+  const slot = demoSlot || noticeSlot(now); // DEMO-ONLY
+  const hide = !slot || closedNotice === slot.id || quakeShown || !loaded;
   if (hide) {
     box.hidden = true;
     return;
@@ -246,7 +247,7 @@ function renderNotice(now, alert, quakeShown) {
   const health = dataHealth(now);
   const content = noticeContent(alert, {
     hasWarnings: Boolean(data?.warnings),
-    stale: health.stale,
+    stale: health.old,
     quakeLate: health.quakeLate,
   });
   const wasHidden = box.hidden;
@@ -296,9 +297,10 @@ function dataHealth(now) {
   // Warnings carry their own time: a failed fetch keeps the previous list.
   const times = [Date.parse(data?.generatedAt), Date.parse(data?.warnings?.checkedAt)].filter(Number.isFinite);
   const age = now - Math.min(...times);
-  const stale = !times.length || age > STALE_MS || !data?.warnings;
+  const old = times.length > 0 && age > STALE_MS;
+  const stale = !times.length || old || !data?.warnings;
   const quakeLate = !(now - Date.parse(quakes?.checkedAt) < QUAKE_LATE_MS);
-  return { times, age, stale, quakeLate };
+  return { times, age, stale, old, quakeLate };
 }
 
 function renderStatus(now) {
