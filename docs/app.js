@@ -6,11 +6,14 @@ import { refreshReservoir, storedReservoir } from "./reservoir.js";
 
 const DATA_POLL_MS = 60_000; // re-reads the prefetched JSON, not the sources
 const CODE_POLL_MS = 5 * 60_000; // looks for a newly deployed version
-const IMAGE_MS = 3600_000; // how often images are fetched again
+const IMAGE_MS = 3600_000; // how often the station photo is fetched again
+const IMAGERY_MS = 10 * 60_000; // the same for satellite and radar, straight from 氣象署
+const IMAGERY_LATE_MS = 30 * 60_000; // an older picture that cannot be replaced is marked
 const TICK_MS = 15_000;
 const STALE_MS = 3 * 3600_000; // past the red-alert horizon the data cannot be trusted
 const QUAKE_LATE_MS = 30 * 60_000; // several of the 5-minute checks missed
 const POWER_LATE_MS = 1 * 3600_000; // more than five 10-minute updates missed
+const WARNINGS_LATE_MS = 40 * 60_000; // more than three 10-minute checks missed
 const WEATHER_LATE_MS = 3 * 3600_000; // more than one hourly reading missed
 const RESERVOIR_LATE_MS = 12 * 3600_000;
 
@@ -290,7 +293,7 @@ function renderNotice(now, alert, quakeShown) {
 
   const health = dataHealth(now);
   const content = noticeContent(alert, {
-    hasWarnings: Boolean(data?.warnings),
+    hasWarnings: Boolean(data?.warnings) && !health.warningsLate,
     stale: health.old,
     quakeLate: health.quakeLate,
   });
@@ -363,7 +366,8 @@ function dataHealth(now) {
   const weather = data?.weather;
   const weatherLate = now - Date.parse(weather?.observedAtIso) > WEATHER_LATE_MS
     || now - Date.parse(weather?.forecastAt) > FORECAST_LATE_MS;
-  return { times, age, stale, old, weatherLate, quakeLate };
+  const warningsLate = now - Date.parse(data?.warnings?.checkedAt) > WARNINGS_LATE_MS;
+  return { times, age, stale, old, weatherLate, warningsLate, quakeLate };
 }
 
 function renderStatus(now) {
@@ -376,10 +380,10 @@ function renderStatus(now) {
     el.classList.toggle("stale", Boolean(loadError));
     return;
   }
-  const { times, age, stale, weatherLate, quakeLate } = dataHealth(now);
-  el.classList.toggle("stale", stale || weatherLate || quakeLate);
+  const { times, age, stale, weatherLate, warningsLate, quakeLate } = dataHealth(now);
+  el.classList.toggle("stale", stale || weatherLate || warningsLate || quakeLate);
   const problems = stale ? ["資料過舊，警示可能漏報"]
-    : [weatherLate && "氣象停止更新", quakeLate && "地震偵測中斷"].filter(Boolean);
+    : [weatherLate && "氣象停止更新", warningsLate && "特報停止更新", quakeLate && "地震偵測中斷"].filter(Boolean);
   el.textContent = `${problems.map((problem) => `${problem}・`).join("")}更新於 ${times.length ? ago(age) : "--"}`;
 }
 
@@ -409,23 +413,59 @@ function renderWeatherAge(weather, now) {
     ? `觀測 ${weather.observedAt}${late ? `（${ago(now - at)}）` : ""}` : "無資料");
 }
 
-// True when an image is due: a new hour has begun, or it is not showing.
-function imageDue(img) {
-  const hour = String(Math.floor(Date.now() / IMAGE_MS));
-  if (img.dataset.hour === hour && img.naturalWidth) return false;
-  img.dataset.hour = hour;
+// True when an image is due: a new period has begun, or it is not showing.
+function imageDue(img, every) {
+  const period = String(Math.floor(Date.now() / every));
+  if (img.dataset.period === period && img.naturalWidth) return false;
+  img.dataset.period = period;
   return true;
 }
 
+const IMAGERY = [
+  { id: "satellite", url: SATELLITE_URL },
+  // Only GitHub Pages has the fallback; its picture shows its own time.
+  { id: "radar", url: RADAR_URL, fallback: "./data/radar.png" },
+];
+
+// Each picture is loaded aside first, so a failure never replaces a good one.
 function renderImagery() {
-  const bust = Date.now();
-  const load = (img, src, fallback) => {
-    if (!imageDue(img)) return;
-    img.onerror = fallback ? () => { img.onerror = null; img.src = fallback; } : null;
-    img.src = src;
-  };
-  load($("satelliteImage"), `${SATELLITE_URL}?t=${bust}`);
-  load($("radarImage"), `${RADAR_URL}?t=${bust}`, `./data/radar.png?t=${bust}`);
+  for (const { id, url, fallback } of IMAGERY) {
+    const img = $(`${id}Image`);
+    if (!imageDue(img, IMAGERY_MS)) continue;
+    const load = (src, onerror, at) => {
+      const next = new Image();
+      next.onload = () => {
+        img.src = next.src;
+        img.hidden = false;
+        img.dataset.at = at;
+        delete img.dataset.failed;
+        renderImageryAge(Date.now());
+      };
+      next.onerror = onerror;
+      next.src = `${src}?t=${Date.now()}`;
+    };
+    const failed = () => {
+      delete img.dataset.period; // ask again at the next poll
+      img.dataset.failed = "yes";
+      renderImageryAge(Date.now());
+    };
+    load(url, () => {
+      if (fallback && img.hidden) load(fallback, failed, 0);
+      else failed();
+    }, Date.now());
+  }
+}
+
+function renderImageryAge(now) {
+  for (const { id } of IMAGERY) {
+    const img = $(`${id}Image`);
+    const at = Number(img.dataset.at);
+    const note = img.hidden ? (img.dataset.failed ? "圖片暫時無法載入" : "")
+      : at === 0 ? "即時圖無法載入，此為備用圖"
+      : now - at > IMAGERY_LATE_MS ? `未更新，${ago(now - at)}的圖` : "";
+    $(`${id}Note`).hidden = !note;
+    text(`${id}Note`, note);
+  }
 }
 
 // ---- Water ----------------------------------------------------------------
@@ -471,7 +511,7 @@ function renderCamera(water) {
     text("waterShotTime", label);
   };
   if (!water?.imageUrl) return show(false);
-  if (!imageDue(img)) return;
+  if (!imageDue(img, IMAGE_MS)) return;
   img.onload = () => {
     const at = new Date();
     show(true, `截圖 ${fmtDay.format(at)} ${fmtTime.format(at)}`);
@@ -609,6 +649,7 @@ function tick() {
   renderWaterAge(data?.water, now);
   renderPowerAge(data?.power, now);
   renderReservoirAge(data?.reservoir, now);
+  renderImageryAge(now);
 }
 
 function newerPower(primary, fallback) {

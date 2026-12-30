@@ -83,6 +83,7 @@ export const CATEGORIES = [
       { value: "ok", label: "正常" },
       { value: "stale", label: "資料過舊" },
       { value: "weatherLate", label: "氣象停止更新" },
+      { value: "warningsLate", label: "特報停止更新" },
       { value: "quakeLate", label: "地震偵測中斷" },
     ],
   },
@@ -311,7 +312,8 @@ export function buildData(selection, now, quakeAt = now) {
   const slots = rainSlots(chosen.rain, nowMs);
   const stale = chosen.system === "stale";
   const generatedAt = new Date(stale ? nowMs - 4 * HOUR : nowMs).toISOString();
-  const warningsCheckedAt = new Date(stale ? nowMs - 4 * HOUR : nowMs).toISOString();
+  const warningsAge = stale ? 4 * HOUR : chosen.system === "warningsLate" ? 0.75 * HOUR : 0;
+  const warningsCheckedAt = new Date(nowMs - warningsAge).toISOString();
   const quakesCheckedAt = new Date(chosen.system === "quakeLate" ? nowMs - HOUR : nowMs).toISOString();
   const weatherMs = chosen.system === "weatherLate" ? nowMs - 5 * HOUR : nowMs;
   const power = powerData(chosen.power, nowMs);
