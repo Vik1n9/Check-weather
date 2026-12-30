@@ -237,7 +237,7 @@ function fitNoticeText() {
 function renderNotice(now, alert, quakeShown) {
   const box = $("notice");
   if (demoSlot && now >= demoSlot.until) demoSlot = null; // DEMO-ONLY
-  const slot = demoSlot || noticeSlot(now); // DEMO-ONLY
+  const slot = demoSlot || noticeSlot(now); // DEMO-ONLY: only "demoSlot ||"; keep noticeSlot(now)
   const hide = !slot || closedNotice === slot.id || quakeShown || !loaded;
   if (hide) {
     box.hidden = true;
