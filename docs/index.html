@@ -111,12 +111,13 @@
           </div>
           <div class="reservoir-body">
             <svg id="reservoirSvg" class="reservoir-svg" viewBox="0 0 280 150" role="img" aria-label="石門水庫蓄水示意">
-              <rect class="reservoir-dam" x="6" y="16" width="36" height="124" rx="3" />
-              <rect id="reservoirWater" class="reservoir-water" x="42" y="140" width="232" height="0" />
-              <line id="reservoirFullLine" class="reservoir-full" x1="42" x2="274" y1="28" y2="28" />
-              <text id="reservoirFullLabel" class="reservoir-full-label" x="274" y="22" text-anchor="end">滿水位 -- m</text>
-              <text id="reservoirPercent" class="reservoir-percent" x="158" y="96" text-anchor="middle">--</text>
-              <text class="reservoir-percent-label" x="158" y="114" text-anchor="middle">蓄水率（非水情燈號）</text>
+              <rect class="reservoir-dam" x="6" y="16" width="24" height="124" rx="3" />
+              <rect class="reservoir-dam" x="250" y="16" width="24" height="124" rx="3" />
+              <rect id="reservoirWater" class="reservoir-water" x="30" y="140" width="220" height="0" />
+              <line id="reservoirFullLine" class="reservoir-full" x1="30" x2="250" y1="28" y2="28" />
+              <text id="reservoirFullLabel" class="reservoir-full-label" x="140" y="20" text-anchor="middle">滿水位 -- m</text>
+              <text id="reservoirPercent" class="reservoir-percent" x="140" y="96" text-anchor="middle">--</text>
+              <text class="reservoir-percent-label" x="140" y="114" text-anchor="middle">蓄水率（非水情燈號）</text>
             </svg>
             <strong class="reservoir-level" id="reservoirLevel">--</strong>
             <p class="reservoir-storage">有效蓄水 <span id="reservoirStorage">--</span></p>
