@@ -1,31 +1,21 @@
 {
   "weather": {
     "station": "農工中心",
-    "observedAt": "12/30 (三) 18:30",
+    "observedAt": "12/30 (三) 23:00",
     "current": {
       "temperatureC": "18",
-      "apparentTemperatureC": "20",
-      "humidityPercent": "96",
+      "apparentTemperatureC": "-",
+      "humidityPercent": "92",
       "hourlyRainMm": "0.0",
       "sunrise": "06:39",
       "sunset": "17:16"
     },
     "today": {
-      "highC": 18,
-      "lowC": 17,
-      "rainProbabilityPercent": 30
+      "highC": 22,
+      "lowC": 15,
+      "rainProbabilityPercent": 80
     },
     "rainSlots": [
-      {
-        "start": "2026-12-30T10:00:00.000Z",
-        "end": "2026-12-30T13:00:00.000Z",
-        "pop": 30
-      },
-      {
-        "start": "2026-12-30T13:00:00.000Z",
-        "end": "2026-12-30T16:00:00.000Z",
-        "pop": 20
-      },
       {
         "start": "2026-12-30T16:00:00.000Z",
         "end": "2026-12-30T19:00:00.000Z",
@@ -135,9 +125,19 @@
         "start": "2027-01-02T07:00:00.000Z",
         "end": "2027-01-02T10:00:00.000Z",
         "pop": 20
+      },
+      {
+        "start": "2027-01-02T10:00:00.000Z",
+        "end": "2027-01-02T13:00:00.000Z",
+        "pop": 10
+      },
+      {
+        "start": "2027-01-02T13:00:00.000Z",
+        "end": "2027-01-02T16:00:00.000Z",
+        "pop": 10
       }
     ],
-    "source": "https://www.cwa.gov.tw/Data/js/3hr/ChartData_3hr_R_AgriM.js"
+    "source": "https://www.cwa.gov.tw/V8/C/L/AgriM/MOD/3hr/M024_3hr_PC.html"
   },
   "water": {
     "found": true,
@@ -145,8 +145,8 @@
     "stream": "新街溪",
     "level": "0.74m",
     "bankHeight": "3.88m",
-    "observedAt": "2026-12-30 18:50:00",
-    "observedAtIso": "2026-12-30T10:50:00.000Z",
+    "observedAt": "2026-12-30 23:50:00",
+    "observedAtIso": "2026-12-30T15:50:00.000Z",
     "lat": "24.9628",
     "lon": "121.23013",
     "imageUrl": "https://video3.wrbtycg.tw/node/image/6a183cd6-4b89-42e2-8bbf-6272fdbb8acb?live=1",
@@ -158,7 +158,7 @@
       "rightBankM": 3.88,
       "redAlertM": 2.88,
       "yellowAlertM": 2.38,
-      "observedAt": "2026-12-30 18:50:00",
+      "observedAt": "2026-12-30 23:50:00",
       "found": true,
       "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
     },
@@ -167,22 +167,22 @@
   },
   "warnings": {
     "items": [],
-    "checkedAt": "2026-12-30T10:54:04.476Z",
+    "checkedAt": "2026-12-30T16:03:06.928Z",
     "source": "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js"
   },
   "power": {
-    "load": 3004.6,
-    "usagePercent": 86,
-    "peakLoad": 3190,
-    "reserve": 644.5,
-    "reservePercent": 20.2,
-    "publishedAt": "2026-12-30T10:40:00.000Z",
+    "load": 2608.5,
+    "usagePercent": 76,
+    "peakLoad": 3068,
+    "reserve": 532.2,
+    "reservePercent": 17.35,
+    "publishedAt": "2026-12-30T15:50:00.000Z",
     "source": "https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json"
   },
-  "generatedAt": "2026-12-30T10:54:13.979Z",
-  "generatedAtTaipei": "2026/12/30 18:54",
+  "generatedAt": "2026-12-30T16:03:08.044Z",
+  "generatedAtTaipei": "2026/12/31 00:03",
   "radar": {
-    "observedAt": "2026/12/30 18:40",
+    "observedAt": "2026/12/30 23:50",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
