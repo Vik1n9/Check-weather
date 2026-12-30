@@ -35,11 +35,6 @@ export const CWA_AGRIM_3HR_BASE = "https://www.cwa.gov.tw/V8/C/L/AgriM/MOD/3hr/"
 // 台電今日負載與備轉容量（每 10 分鐘更新，約在整點後 4 分鐘發布）。
 export const POWER_URL = "https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json";
 // 水利署石門水庫（識別碼 10201）：每小時水位與有效蓄水量，及每日滿水位與容量。
-export const RESERVOIR_HOURLY_URL =
-  "https://opendata.wra.gov.tw/api/v2/2be9044c-6e44-4856-aad5-dd108c2e6679?sort=_importdate%20asc&format=JSON";
-export const RESERVOIR_DAILY_URL =
-  "https://opendata.wra.gov.tw/api/v2/51023e88-4c76-4dbc-bbb9-470da690d539?sort=_importdate%20asc&format=JSON";
-export const RESERVOIR_ID = "10201";
 
 // 警特報：the script behind every CWA page's warning menu (titles, 發布時間,
 // 有效時間), plus the per-township list for 桃園市 (county id 68).
@@ -1168,88 +1163,6 @@ export function parsePower(json) {
 
 export async function getPower() {
   return parsePower(JSON.parse(await fetchText(POWER_URL, {}, 60_000)));
-}
-
-// ---- 石門水庫 --------------------------------------------------------------
-// Source B's daily capacity and full level, recorded 2026-12-30, when the daily
-// source fails: https://opendata.wra.gov.tw/api/v2/51023e88-4c76-4dbc-bbb9-470da690d539?sort=_importdate%20asc&format=JSON
-const RESERVOIR_FALLBACK = { name: "石門水庫", capacity: 20526.0, fullLevelM: 245.0 };
-
-function reservoirRecords(payload) {
-  if (Array.isArray(payload)) return payload;
-  return Array.isArray(payload?.records) ? payload.records : [];
-}
-
-// "2026-12-30T11:00:00" in Asia/Taipei (+08:00), without an explicit offset.
-function parseReservoirTime(label) {
-  const match = String(label ?? "").match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
-  if (!match) return null;
-  const [year, month, day, hour, minute, second = 0] = match.slice(1).map(Number);
-  const ms = Date.UTC(year, month - 1, day, hour - 8, minute, second);
-  if (!Number.isFinite(ms)) return null;
-  return {
-    ms,
-    iso: new Date(ms).toISOString(),
-    date: `${match[1]}-${match[2]}-${match[3]}`,
-    hm: `${match[4]}:${match[5]}`,
-  };
-}
-
-export function parseReservoir(hourly, daily) {
-  const dailyRow = reservoirRecords(daily)
-    .find((record) => String(record?.reservoiridentifier) === RESERVOIR_ID);
-  const name = dailyRow?.reservoirname || RESERVOIR_FALLBACK.name;
-  const dailyCapacity = powerValue(dailyRow?.capacity);
-  const capacity = dailyCapacity != null && dailyCapacity > 0 ? dailyCapacity : RESERVOIR_FALLBACK.capacity;
-  const dailyFullLevel = powerValue(dailyRow?.nwlmax);
-  const fullLevelM = dailyFullLevel ?? RESERVOIR_FALLBACK.fullLevelM;
-
-  const rows = [];
-  for (const record of reservoirRecords(hourly)) {
-    if (String(record?.reservoiridentifier) !== RESERVOIR_ID) continue;
-    const time = parseReservoirTime(record.observationtime);
-    if (!time) continue;
-    rows.push({
-      time,
-      levelM: powerValue(record.waterlevel),
-      storage: powerValue(record.effectivewaterstoragecapacity),
-    });
-  }
-  const complete = rows.filter((row) => row.levelM != null && row.storage != null);
-  if (!complete.length) throw new Error("找不到石門水庫的水位與蓄水量資料");
-  const newest = complete.reduce((best, row) => (row.time.ms > best.time.ms ? row : best));
-
-  const midnight = rows.find((row) =>
-    row.time.date === newest.time.date && row.time.hm === "00:00" && row.levelM != null);
-  const changeTodayM = midnight
-    ? Number((newest.levelM - midnight.levelM).toFixed(2)) || 0
-    : null;
-
-  return {
-    name,
-    levelM: newest.levelM,
-    fullLevelM,
-    storage: newest.storage,
-    capacity,
-    percent: Number(Math.min(100, (newest.storage / capacity) * 100).toFixed(1)),
-    changeTodayM,
-    observedAt: newest.time.iso,
-    source: RESERVOIR_HOURLY_URL,
-  };
-}
-
-export async function getReservoir() {
-  const [hourlyResult, dailyResult] = await Promise.allSettled([
-    fetchText(RESERVOIR_HOURLY_URL, {}, 60_000).then((text) => JSON.parse(text)),
-    fetchText(RESERVOIR_DAILY_URL, {}, 60_000).then((text) => JSON.parse(text)),
-  ]);
-  if (hourlyResult.status === "rejected") throw hourlyResult.reason;
-  if (dailyResult.status === "rejected")
-    console.warn(`[reservoir] daily source: ${dailyResult.reason?.message}`);
-  return parseReservoir(
-    hourlyResult.value,
-    dailyResult.status === "fulfilled" ? dailyResult.value : null,
-  );
 }
 
 // ---- 水位歷線 (accumulated water-level readings) ----------------------------

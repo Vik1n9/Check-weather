@@ -11,7 +11,6 @@ const DATA_KEYS = {
   "summary.json": "summary",
   "quakes.json": "quakes",
   "power.json": "power",
-  "reservoir.json": "reservoir",
 };
 
 function refresh(now = Date.now()) {

@@ -14,11 +14,8 @@ import {
   parseWarnings,
   parseTaipeiTime,
   parsePower,
-  parseReservoir,
   appendWaterHistory,
   POWER_URL,
-  RESERVOIR_HOURLY_URL,
-  RESERVOIR_DAILY_URL,
   readScriptVar,
   getQuakes,
   checkBackups,
@@ -42,6 +39,7 @@ import { collect } from "../scripts/collect.mjs";
 import * as worker from "../worker/index.js";
 import { tempColor } from "../docs/temp-color.js";
 import { powerColor, reservoirColor } from "../docs/gauge-color.js";
+import { parseReservoir, refreshReservoir, RESERVOIR_DAILY_URL, RESERVOIR_HOURLY_URL, storedReservoir } from "../docs/reservoir.js";
 
 test("parseWaterRows extracts stream, station and bank heights from a row", () => {
   const html = `
@@ -1341,50 +1339,44 @@ test("worker isolates power and quake failures and keeps the stored power", asyn
   assert.ok(env2.DATA.puts.includes("power.json"));
 });
 
-test("a read refreshes the reservoir after six hours, and a failure waits 15 minutes", async (t) => {
-  t.mock.method(console, "log", () => {});
+test("the page asks for the reservoir every six hours, and 15 minutes after a failure", async (t) => {
   t.mock.method(console, "warn", () => {});
   let now = Date.parse("2026-12-30T04:00:00Z");
   t.mock.method(Date, "now", () => now);
   let calls = 0;
-  let fails = true;
+  let answer = "cut";
   t.mock.method(globalThis, "fetch", async (url) => {
-    if (String(url) === RESERVOIR_HOURLY_URL) calls += 1;
-    if (fails) return new Response("[{", { status: 200 }); // cut off, as seen live
-    return new Response(JSON.stringify(String(url) === RESERVOIR_HOURLY_URL ? RESERVOIR_HOURLY : RESERVOIR_DAILY));
+    const hourly = String(url) === RESERVOIR_HOURLY_URL;
+    if (hourly) calls += 1;
+    else assert.equal(String(url), RESERVOIR_DAILY_URL);
+    if (answer === "cut") return new Response("[{"); // cut off, as seen live
+    if (!hourly && answer === "no daily") return new Response("", { status: 520 });
+    return new Response(JSON.stringify(hourly ? RESERVOIR_HOURLY : RESERVOIR_DAILY));
   });
-  const store = new Map();
-  const env = { DATA: {
-    getWithMetadata: async (key) => store.get(key) ?? { value: null, metadata: null },
-    put: async (key, value, { metadata }) => void store.set(key, { value, metadata }),
-  } };
-  const read = async (minutes) => {
+  const items = new Map();
+  const storage = { getItem: (key) => items.get(key) ?? null, setItem: (key, value) => void items.set(key, value) };
+  const after = (minutes) => {
     now += minutes * 60_000;
-    clearFetchCache();
-    const waits = [];
-    const response = await worker.default.fetch(new Request("https://example.test/data/reservoir.json"), env, { waitUntil: (p) => waits.push(p) });
-    await Promise.all(waits);
-    return response;
+    return refreshReservoir(storage);
   };
 
-  assert.equal((await read(0)).status, 404);
-  assert.equal(calls, 1);
-  assert.equal(await (await read(5)).json(), null); // no data yet, and no new try
+  assert.equal(storedReservoir(storage), null);
+  assert.equal(await after(0), null);
+  assert.equal(await after(14), null);
   assert.equal(calls, 1);
 
-  fails = false;
-  await read(11);
+  answer = "no daily";
+  const good = await after(1);
   assert.equal(calls, 2);
-  const good = await (await read(1)).json();
   assert.equal(good.percent, 100);
-  await read(5 * 60);
-  assert.equal(calls, 2);
+  assert.deepEqual(storedReservoir(storage), good);
 
-  fails = true;
-  await read(60);
+  await after(6 * 60 - 1);
+  assert.equal(calls, 2);
+  answer = "cut";
+  assert.deepEqual(await after(1), good); // the last good value stays
   assert.equal(calls, 3);
-  assert.deepEqual(await (await read(1)).json(), good); // the last good value stays
-  assert.equal(calls, 3);
-  await read(15);
+  answer = "all";
+  await Promise.all([after(15), after(0)]); // two polls, one request
   assert.equal(calls, 4);
 });

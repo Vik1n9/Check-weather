@@ -1,6 +1,7 @@
 import { activeQuakes, evaluateAlert, evaluatePower, evaluateWater, isHeavyRain, quakeMoreText, RAIN_THRESHOLD } from "./alert.js";
 import { tempColor } from "./temp-color.js";
 import { powerColor, reservoirColor } from "./gauge-color.js";
+import { refreshReservoir, storedReservoir } from "./reservoir.js";
 
 const DATA_POLL_MS = 60_000; // re-reads the prefetched JSON, not the sources
 const CODE_POLL_MS = 5 * 60_000; // looks for a newly deployed version
@@ -35,7 +36,6 @@ function ago(ms) {
 
 let data = null;
 let quakes = null;
-let lastReservoir = null;
 let loadError = "";
 
 // ---- Alert ----------------------------------------------------------------
@@ -464,14 +464,18 @@ async function load() {
   // On its own: an earthquake must show even if the other data fails.
   quakes = await getJson("./data/quakes.json").catch(() => quakes);
   const powerRequest = getJson("./data/power.json").catch(() => null);
-  const reservoirRequest = getJson("./data/reservoir.json").catch(() => undefined);
   try {
     data = await getJson("./data/summary.json");
     data.power = newerPower(await powerRequest, data.power);
-    // GitHub Pages has it in the summary. A failed request keeps what is on screen.
-    const reservoir = await reservoirRequest;
-    data.reservoir = reservoir ?? data.reservoir ?? (reservoir === undefined ? lastReservoir : null);
-    lastReservoir = data.reservoir;
+    if (!("reservoir" in data)) { // the test page brings its own
+      data.reservoir = storedReservoir(localStorage);
+      const current = data;
+      refreshReservoir(localStorage).then((reservoir) => { // may take long: the rest must not wait
+        if (data !== current) return; // a later load shows it
+        data.reservoir = reservoir;
+        renderReservoir(reservoir);
+      }).catch(console.error);
+    }
     renderWeather(data.weather);
     renderWater(data.water);
     renderPower(data.power);

@@ -95,10 +95,8 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
   約在標示時間後 4 分鐘上線；Worker 在每小時 5、15、…、55 分抓取，存為 `power.json`。
   儀表顏色依使用率漸變：80% 以下綠、91% 黃、95% 以上紅（`docs/gauge-color.js`）。
 - **石門水庫**：[水利署水庫水情](https://data.gov.tw/dataset/45501)，來源每小時一筆、約延遲 1.5 小時；水位變動緩慢，故每 6 小時抓一次。
-  來源常拒絕或中斷國外連線（2026-12-30 實測 7 次成功 1 次），因此不放在 Cron，而是電視讀取 `reservoir.json` 時由 Worker 抓取；
-  失敗時保留上一筆，15 分鐘後再試。沒有人開啟頁面時不會更新。
-  蓄水率為有效蓄水量除以有效容量，上限顯示 100%；顏色 0% 紅、50% 黃、100% 綠。
-  水利署請使用者避免以綠、黃、橙、紅表示蓄水率，以免與水情燈號混淆，因此畫面標註「非水情燈號」。
+  由**頁面直接向水利署讀取**並存在瀏覽器，失敗時保留上一筆，15 分鐘後再試。不經 Worker，因為來源常拒絕或中斷
+  Cloudflare 與 GitHub 的連線（2026-12-30：Cloudflare 8 次成功 1 次；台灣的瀏覽器 8 次全部成功）。
 - **路口監控**：桃園市政府交通局的公開串流，由瀏覽器直接播放，不經 Worker（`docs/cameras.js`）。
   上方南側路口為 `camera355`（T217470，內定七街，往北拍），下方北側路口為 `camera356`（T217330，往南拍）。
   畫面停住 30 秒會標示中斷並自動重連。播放程式 hls.js 由 jsDelivr 載入，以 SRI 驗證。
@@ -109,9 +107,9 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
 
 | 項目 | 每天 | 上限 |
 |---|---|---|
-| KV 寫入 | 約 532 次：地震 288、台電 144、每小時資料 72、備援檢查約 24、石門水庫 4（來源持續失敗時最多約 96） | [1,000](https://developers.cloudflare.com/kv/platform/limits/) |
-| KV 讀取 | 約 6,500 次 | 100,000 |
-| Worker 請求 | 約 5,800 次 | [100,000](https://developers.cloudflare.com/workers/platform/limits/) |
+| KV 寫入 | 約 528 次：地震 288、台電 144、每小時資料 72、備援檢查約 24 | [1,000](https://developers.cloudflare.com/kv/platform/limits/) |
+| KV 讀取 | 約 5,100 次 | 100,000 |
+| Worker 請求 | 約 4,350 次 | [100,000](https://developers.cloudflare.com/workers/platform/limits/) |
 
 上限以整個 Cloudflare 帳號計。縮短更新間隔前先重算 KV 寫入次數。
 免費方案每次執行的運算時間上限標示為 10 毫秒。2026-12-30 紀錄：每小時排程 12–14 毫秒，仍執行成功。
@@ -128,13 +126,13 @@ GitHub Actions（每小時／可手動）→ scripts/prefetch.mjs → docs/data/
        ├─ 氣象署警特報 .js → 中壢區生效中的警報      → docs/data/summary.json
        ├─ 水位讀值累加                               → docs/data/water-history.json
        ├─ 台電開放資料 → 目前負載與尖峰備轉容量      → docs/data/summary.json
-       ├─ 水利署開放資料 → 石門水庫（Worker 另存 reservoir.json） → docs/data/summary.json
        └─ 桃園 POI/Default.aspx → 新街橋水位+即時影像          → docs/data/summary.json
        └─ 桃園 D3_reservior_mountain.aspx → 新街橋剖面圖資料   → docs/data/summary.json
        └─ 桃園開放資料 XML → 上述水位來源失效時的備援        → docs/data/summary.json
   └─ commit docs/data/* 回 repo
 GitHub Pages（main /docs）→ 顯示靜態頁面（讀 ./data/summary.json）
   └─ 水位圖以行內 SVG 重繪剖面圖（海拔高／左右岸／黃紅警戒／目前水位）
+  └─ 石門水庫由頁面直接讀取水利署開放資料（docs/reservoir.js）
   └─ 測站影像顯示排程截圖；沒有截圖時直接載入（純 <img>），再失敗則顯示提示文字
 ```
 

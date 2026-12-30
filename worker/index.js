@@ -3,7 +3,7 @@
 // from there. A second trigger looks for earthquakes every few minutes, as an hour
 // would be too late for those. See wrangler.jsonc and the README for deployment.
 import { collect } from "../scripts/collect.mjs";
-import { checkBackups, getCameraSnapshot, getPower, getQuakes, getReservoir, QUAKE_CRON } from "../scripts/sources.mjs";
+import { checkBackups, getCameraSnapshot, getPower, getQuakes, QUAKE_CRON } from "../scripts/sources.mjs";
 
 // Data older than this means a cron run was missed (or none has happened yet).
 const OVERDUE_MS = 90 * 60_000;
@@ -12,9 +12,6 @@ const CAMERA = "camera.jpg";
 const QUAKES = "quakes.json";
 const QUAKE_BACKUPS = "quake-backups.json";
 const POWER = "power.json";
-const RESERVOIR = "reservoir.json";
-const RESERVOIR_REFRESH_MS = 6 * 3600_000; // the level changes slowly
-const RESERVOIR_RETRY_MS = 15 * 60_000; // one KV write per try, so not on every read
 
 // Stores one still of the station camera per run. Returns its time, or null when
 // the camera was out of reach; the page then loads the camera directly instead.
@@ -70,23 +67,6 @@ async function refreshPower(env) {
   }
 }
 
-// Started by a reader, not by cron: the source often refuses or cuts off requests
-// from abroad, and a read by the TV in Taiwan runs in a data centre nearby.
-async function refreshReservoir(env, stored, metadata, colo) {
-  let value = stored ?? "null";
-  let checkedAt = metadata?.checkedAt ?? 0;
-  try {
-    value = JSON.stringify(await getReservoir());
-    checkedAt = Date.now();
-    console.log(`[reservoir] updated from ${colo}`);
-  } catch (error) {
-    console.warn(`[reservoir] from ${colo}: ${error.message}`);
-  }
-  await env.DATA.put(RESERVOIR, value, { metadata: { checkedAt, triedAt: Date.now() } });
-}
-
-const olderThan = (at, ms) => !(Date.now() - at < ms);
-
 export default {
   async scheduled(controller, env) {
     if (controller.cron !== QUAKE_CRON) {
@@ -115,7 +95,7 @@ export default {
         headers: { "Content-Type": metadata?.type ?? "image/jpeg", "Cache-Control": "no-store" },
       });
     }
-    if (file !== "summary.json" && file !== "water-history.json" && file !== QUAKES && file !== QUAKE_BACKUPS && file !== POWER && file !== RESERVOIR) {
+    if (file !== "summary.json" && file !== "water-history.json" && file !== QUAKES && file !== QUAKE_BACKUPS && file !== POWER) {
       // Notably radar.png: the committed copy is old and must not pass for current.
       return new Response("Not found", { status: 404 });
     }
@@ -123,10 +103,7 @@ export default {
     if (file === "summary.json" && !(Date.now() - metadata?.at < OVERDUE_MS)) {
       ctx.waitUntil(refresh(env));
     }
-    if (file === RESERVOIR && olderThan(metadata?.checkedAt, RESERVOIR_REFRESH_MS) && olderThan(metadata?.triedAt, RESERVOIR_RETRY_MS)) {
-      ctx.waitUntil(refreshReservoir(env, value, metadata, request.cf?.colo));
-    }
-    if (value == null && (file === QUAKES || file === QUAKE_BACKUPS || file === POWER || file === RESERVOIR))
+    if (value == null && (file === QUAKES || file === QUAKE_BACKUPS || file === POWER))
       return new Response("Not found", { status: 404 });
     if (value == null) return env.ASSETS.fetch(request);
     return new Response(value, {
