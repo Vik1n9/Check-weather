@@ -1,11 +1,11 @@
 {
   "weather": {
     "station": "農工中心",
-    "observedAt": "12/30 (三) 12:30",
+    "observedAt": "12/30 (三) 12:00",
     "current": {
       "temperatureC": "19",
-      "apparentTemperatureC": "21",
-      "humidityPercent": "91",
+      "apparentTemperatureC": "20",
+      "humidityPercent": "92",
       "hourlyRainMm": "0.0",
       "sunrise": "06:39",
       "sunset": "17:16"
@@ -17,7 +17,7 @@
     },
     "rainSlots": [
       {
-        "start": "2026-12-30T04:00:00.000Z",
+        "start": "2026-12-30T05:00:00.000Z",
         "end": "2026-12-30T07:00:00.000Z",
         "pop": 20
       },
@@ -135,6 +135,11 @@
         "start": "2027-01-02T01:00:00.000Z",
         "end": "2027-01-02T04:00:00.000Z",
         "pop": 30
+      },
+      {
+        "start": "2027-01-02T04:00:00.000Z",
+        "end": "2027-01-02T07:00:00.000Z",
+        "pop": 10
       }
     ],
     "source": "https://www.cwa.gov.tw/Data/js/3hr/ChartData_3hr_R_AgriM.js"
@@ -167,26 +172,25 @@
   },
   "warnings": {
     "items": [],
-    "checkedAt": "2026-12-30T04:54:59.330Z",
+    "checkedAt": "2026-12-30T05:02:59.014Z",
     "source": "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js"
   },
   "power": {
-    "load": 2894.1,
+    "load": 2873.2,
     "usagePercent": 70,
     "peakLoad": 3190,
     "reserve": 644.5,
     "reservePercent": 20.2,
-    "publishedAt": "2026-12-30T04:40:00.000Z",
+    "publishedAt": "2026-12-30T04:50:00.000Z",
     "source": "https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json"
   },
-  "generatedAt": "2026-12-30T04:55:07.654Z",
-  "generatedAtTaipei": "2026/12/30 12:55",
+  "generatedAt": "2026-12-30T05:03:08.779Z",
+  "generatedAtTaipei": "2026/12/30 13:03",
   "radar": {
-    "observedAt": "2026/12/30 12:40",
+    "observedAt": "2026/12/30 12:50",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
     "source": "https://www.cwa.gov.tw/Data/js/obs_img/Observe_radar.js"
-  },
-  "reservoir": null
+  }
 }
