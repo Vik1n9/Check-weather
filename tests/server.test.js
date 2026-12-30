@@ -31,10 +31,14 @@ import {
   parseScwebReport,
   parseNcdrFeed,
   parseNcdrCap,
+  parseNcdrActive,
+  parseNcdrWarning,
+  getBackupWarnings,
   CWA_QUAKE_LIST_URL,
   SCWEB_HOME_URL,
   SCWEB_DETAIL_BASE,
   NCDR_FEED_URL,
+  NCDR_ACTIVE_URL,
   CWA_GT_URL,
   CWA_WARN_CONTENT_URL,
   CWA_WARN_TOWN_URL,
@@ -47,6 +51,40 @@ import * as worker from "../worker/index.js";
 import { tempColor } from "../docs/temp-color.js";
 import { powerColor, reservoirColor } from "../docs/gauge-color.js";
 import { parseReservoir, refreshReservoir, RESERVOIR_DAILY_URL, RESERVOIR_HOURLY_URL, storedReservoir } from "../docs/reservoir.js";
+
+
+const ncdrFixture = (name) => readFile(new URL(`./fixtures/ncdr/${name}`, import.meta.url), "utf-8");
+
+const atomFeed = (entries) => `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:cap="urn:oasis:names:tc:emergency:cap:1.1">
+${entries.map((entry) => `<entry>
+  <id>${entry.id ?? entry.title}</id>
+  <title>${entry.title}</title>
+  <updated>${entry.updated ?? "2026-12-31T02:00:00+08:00"}</updated>
+  <author><name>${entry.author ?? "中央氣象署"}</name></author>
+  <link rel="alternate" href="${entry.url}" />
+  <cap:msgType>${entry.msgType ?? "Alert"}</cap:msgType>
+</entry>`).join("")}
+</feed>`;
+
+function mockNcdrFetch(t, handler, start = Date.parse("2026-12-31T02:00:00Z")) {
+  clearFetchCache();
+  let clock = start;
+  t.mock.method(Date, "now", () => (clock += 10_000));
+  const warns = [];
+  const errors = [];
+  const logs = [];
+  t.mock.method(console, "warn", (message) => { warns.push(String(message)); });
+  t.mock.method(console, "error", (message) => { errors.push(String(message)); });
+  t.mock.method(console, "log", (message) => { logs.push(String(message)); });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const link = String(url);
+    calls.push(link);
+    return handler(link);
+  });
+  return { calls, warns, errors, logs };
+}
 
 test("parseWaterRows extracts stream, station and bank heights from a row", () => {
   const html = `
@@ -368,6 +406,362 @@ test("parseWarnings fails loudly when the source changes format", () => {
   assert.throws(() => parseWarnings("var WarnAll = [];", "var WarnTown = {};"), /changed format/);
 });
 
+test("parseNcdrActive reads only CWA warning entries from the Atom feed", async () => {
+  assert.deepEqual(parseNcdrActive(await ncdrFixture("active.xml")), [{
+    title: "強風",
+    updatedAt: "2026-12-30T22:59:54+08:00",
+    msgType: "Update",
+    url: "https://alerts.ncdr.nat.gov.tw/Capstorage/CWA/2026/Weather_warnings_WIND/fifows_strong-wind_202612302259.cap",
+  }]);
+  assert.deepEqual(parseNcdrActive(`<feed xmlns="http://www.w3.org/2005/Atom"></feed>`), []);
+  assert.throws(() => parseNcdrActive("<html></html>"), /格式改變/);
+});
+
+test("parseNcdrWarning rejects non-covering, non-Actual and cancelled CAP alerts", async () => {
+  const rain = await ncdrFixture("rain.xml");
+  assert.equal(parseNcdrWarning(rain), null);
+  const covering = rain
+    .replaceAll("臺東縣蘭嶼鄉", "桃園市中壢區")
+    .replace("<value>1001416</value>", "<value>999999</value>"); // geocode is not used
+  assert.deepEqual(parseNcdrWarning(covering), {
+    code: "W26-1",
+    name: "大雨特報",
+    area: "中壢區",
+    severe: false,
+    issuedAt: "2026-12-23T19:05:00.000Z",
+    validTo: "2026-12-24T03:00:00.000Z",
+    backup: true,
+  });
+  assert.equal(parseNcdrWarning(covering.replace("<status>Actual</status>", "<status>Test</status>")), null);
+  assert.equal(parseNcdrWarning(covering.replace("<msgType>Alert</msgType>", "<msgType>Cancel</msgType>")), null);
+  assert.equal(parseNcdrWarning(covering.replace("<headline>大雨特報</headline>", "<headline>解除大雨特報</headline>")), null);
+  assert.equal(parseNcdrWarning(await ncdrFixture("rain-cancel.xml")), null);
+  assert.throws(() => parseNcdrWarning("<html></html>"), /格式改變/);
+});
+
+test("parseNcdrWarning applies the township rule and reads wind, thunderstorm and typhoon", async () => {
+  const wind = await ncdrFixture("wind.xml");
+  assert.equal(parseNcdrWarning(wind), null);
+  const coveringWind = wind.replace("<areaDesc>新北市貢寮區</areaDesc>", "<areaDesc>桃園市中壢區</areaDesc>");
+  assert.deepEqual(parseNcdrWarning(coveringWind), {
+    code: "W25-1",
+    name: "陸上強風特報（黃色燈號）",
+    area: "中壢區",
+    severe: true,
+    issuedAt: "2026-12-30T14:54:00.000Z",
+    validTo: "2026-12-31T15:00:00.000Z",
+    backup: true,
+  });
+  // A county-level areaDesc covers the target township; another township does not.
+  assert.equal(
+    parseNcdrWarning(wind.replace("<areaDesc>新北市貢寮區</areaDesc>", "<areaDesc>桃園市</areaDesc>")).area,
+    "中壢區",
+  );
+  assert.equal(
+    parseNcdrWarning(wind.replace("<areaDesc>新北市貢寮區</areaDesc>", "<areaDesc>桃園市平鎮區</areaDesc>")),
+    null,
+  );
+  // Higher wind levels map to W25-2 and W25-3.
+  const orange = coveringWind.replace("<value>強風黃色燈號</value>", "<value>強風橙色燈號</value>");
+  assert.equal(parseNcdrWarning(orange).code, "W25-2");
+  assert.equal(parseNcdrWarning(orange).name, "陸上強風特報（橙色燈號）");
+  const red = coveringWind.replace("<value>強風黃色燈號</value>", "<value>強風紅色燈號</value>");
+  assert.equal(parseNcdrWarning(red).code, "W25-3");
+
+  const thunder = await ncdrFixture("thunderstorm.xml");
+  assert.equal(parseNcdrWarning(thunder), null);
+  const coveringThunder = thunder.replace("新北市貢寮區", "桃園市中壢區");
+  assert.deepEqual(parseNcdrWarning(coveringThunder), {
+    code: "W33",
+    name: "大雷雨即時訊息",
+    area: "中壢區",
+    severe: true,
+    issuedAt: "2026-12-19T09:40:00.000Z",
+    validTo: "2026-12-19T10:40:00.000Z",
+    backup: true,
+  });
+
+  assert.deepEqual(parseNcdrWarning(await ncdrFixture("typhoon-land.xml")), {
+    code: "TY_WARN",
+    name: "海上陸上颱風警報",
+    area: "臺灣",
+    severe: true,
+    issuedAt: "2026-10-23T03:30:00.000Z",
+    validTo: "2026-10-23T07:30:00.000Z",
+    backup: true,
+  });
+  assert.equal(parseNcdrWarning(await ncdrFixture("typhoon-cancel.xml")), null);
+});
+
+test("parseNcdrWarning chooses the highest covering info block and keeps unknown levels", async () => {
+  const rain = await ncdrFixture("rain.xml");
+  const info = rain.match(/<info>[\s\S]*?<\/info>/)[0];
+  const makeInfo = (area, level, effective) => info
+    .replace("臺東縣蘭嶼鄉", area)
+    .replace("<value>大雨</value>", `<value>${level}</value>`)
+    .replace("<effective>2026-12-24T03:05:00+08:00</effective>", `<effective>${effective}</effective>`);
+  const cap = rain.replace(info, () => [
+    makeInfo("臺東縣蘭嶼鄉", "超大豪雨", "2026-12-24T01:00:00+08:00"),
+    makeInfo("桃園市中壢區", "大雨", "2026-12-24T02:00:00+08:00"),
+    makeInfo("桃園市", "豪雨", "2026-12-24T03:00:00+08:00"),
+  ].join(""));
+  const item = parseNcdrWarning(cap);
+  assert.equal(item.code, "W26-2");
+  assert.equal(item.name, "豪雨特報");
+  assert.equal(item.severe, true);
+  assert.equal(item.issuedAt, "2026-12-23T19:00:00.000Z");
+
+  const covering = rain.replaceAll("臺東縣蘭嶼鄉", "桃園市中壢區");
+  for (const [level, code, name] of [
+    ["豪雨", "W26-2", "豪雨特報"],
+    ["大豪雨", "W26-3", "大豪雨特報"],
+    ["超大豪雨", "W26-4", "超大豪雨特報"],
+  ]) {
+    const item = parseNcdrWarning(covering.replace("<value>大雨</value>", `<value>${level}</value>`));
+    assert.equal(item.code, code);
+    assert.equal(item.name, name);
+    assert.equal(item.severe, true);
+  }
+  const unknownRain = covering.replace("<value>大雨</value>", "<value>未知等級</value>");
+  assert.equal(parseNcdrWarning(unknownRain).code, "W26-2");
+  assert.equal(parseNcdrWarning(unknownRain).name, "大雨特報");
+  assert.equal(parseNcdrWarning(unknownRain).severe, true);
+
+  const wind = (await ncdrFixture("wind.xml"))
+    .replace("<areaDesc>新北市貢寮區</areaDesc>", "<areaDesc>桃園市中壢區</areaDesc>")
+    .replace("<value>強風黃色燈號</value>", "<value>強風紫色燈號</value>");
+  assert.equal(parseNcdrWarning(wind).code, "W25-1");
+  assert.equal(parseNcdrWarning(wind).name, "陸上強風特報(黃色燈號)");
+});
+
+test("getBackupWarnings replaces the same kind and keeps valid previous items", async (t) => {
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  const windUrl = "https://example.test/caps/wind.cap";
+  const wind = (await ncdrFixture("wind.xml"))
+    .replace("<areaDesc>新北市貢寮區</areaDesc>", "<areaDesc>桃園市中壢區</areaDesc>");
+  const { calls } = mockNcdrFetch(t, (url) => {
+    if (url === NCDR_ACTIVE_URL)
+      return new Response(atomFeed([{ title: "強風", url: windUrl }]));
+    if (url === windUrl) return new Response(wind);
+    return new Response("", { status: 503 });
+  });
+  const previous = {
+    items: [
+      { code: "W25-1", name: "old wind", area: "中壢區", severe: true,
+        issuedAt: new Date(now - 3600_000).toISOString(), validTo: new Date(now + 3600_000).toISOString(), backup: true },
+      { code: "W25-2", name: "old wind 2", area: "中壢區", severe: true,
+        issuedAt: new Date(now - 3600_000).toISOString(), validTo: new Date(now + 3600_000).toISOString(), backup: true },
+      { code: "W26-1", name: "old backup rain", area: "中壢區", severe: false,
+        issuedAt: new Date(now - 3600_000).toISOString(), validTo: new Date(now + 3600_000).toISOString(), backup: true },
+      { code: "W27", name: "濃霧特報", area: "中壢區", severe: false,
+        issuedAt: new Date(now - 3600_000).toISOString(), validTo: new Date(now + 3600_000).toISOString() },
+    ],
+    checkedAt: "2026-12-31T00:30:00.000Z",
+    source: CWA_WARN_CONTENT_URL,
+  };
+  const result = await getBackupWarnings(previous, now);
+  assert.deepEqual(result.items.map((item) => item.name), ["陸上強風特報（黃色燈號）", "濃霧特報"]);
+  assert.equal(result.items[0].backup, true);
+  assert.equal(result.checkedAt, previous.checkedAt);
+  assert.equal(result.source, previous.source);
+  assert.equal(result.backupAt, new Date(now).toISOString());
+  assert.deepEqual(calls, [NCDR_ACTIVE_URL, windUrl]);
+});
+
+test("getBackupWarnings removes a previous item on list or CAP cancellation", async (t) => {
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  const rainUrl = "https://example.test/caps/rain.cap";
+  const covering = (await ncdrFixture("rain.xml")).replaceAll("臺東縣蘭嶼鄉", "桃園市中壢區");
+  const cancel = await ncdrFixture("rain-cancel.xml");
+  let msgType = "Cancel";
+  let cap = covering;
+  mockNcdrFetch(t, (url) => {
+    if (url === NCDR_ACTIVE_URL)
+      return new Response(atomFeed([{ title: "降雨", url: rainUrl, msgType }]));
+    if (url === rainUrl) return new Response(cap);
+    return new Response("", { status: 503 });
+  });
+  const previous = {
+    items: [{ code: "W26-1", name: "old rain", area: "中壢區", severe: false,
+      issuedAt: new Date(now - 3600_000).toISOString(), validTo: new Date(now + 3600_000).toISOString(), backup: true }],
+    checkedAt: "2026-12-31T00:30:00.000Z",
+  };
+  assert.deepEqual((await getBackupWarnings(previous, now)).items, []);
+
+  clearFetchCache();
+  msgType = "Update";
+  cap = cancel;
+  assert.deepEqual((await getBackupWarnings(previous, now)).items, []);
+});
+
+test("getBackupWarnings drops expired and stale no-expiry previous items", async (t) => {
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  mockNcdrFetch(t, (url) => {
+    if (url === NCDR_ACTIVE_URL) return new Response(`<feed xmlns="http://www.w3.org/2005/Atom"></feed>`);
+    return new Response("", { status: 503 });
+  });
+  const base = { area: "中壢區", severe: false };
+  const previous = {
+    items: [
+      { ...base, code: "W27", name: "expired", issuedAt: new Date(now - 3600_000).toISOString(),
+        validTo: new Date(now - 60_000).toISOString() },
+      { ...base, code: "W28", name: "old no expiry", issuedAt: new Date(now - 4 * 3600_000).toISOString(), validTo: null },
+      { ...base, code: "W29", name: "missing issue", issuedAt: null, validTo: null },
+      { ...base, code: "W30", name: "fresh no expiry", issuedAt: new Date(now - 2 * 3600_000).toISOString(), validTo: null },
+      { ...base, code: "W31", name: "valid", issuedAt: new Date(now - 3600_000).toISOString(),
+        validTo: new Date(now + 3600_000).toISOString() },
+    ],
+    checkedAt: "2026-12-31T00:30:00.000Z",
+  };
+  const result = await getBackupWarnings(previous, now);
+  assert.deepEqual(result.items.map((item) => item.code), ["W30", "W31"]);
+});
+
+test("getBackupWarnings warns and continues when one CAP file fails", async (t) => {
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  const windUrl = "https://example.test/caps/wind.cap";
+  const typhoonUrl = "https://example.test/caps/typhoon.cap";
+  const typhoon = await ncdrFixture("typhoon-land.xml");
+  const { warns } = mockNcdrFetch(t, (url) => {
+    if (url === NCDR_ACTIVE_URL)
+      return new Response(atomFeed([
+        { title: "強風", url: windUrl, updated: "2026-12-31T02:00:00+08:00" },
+        { title: "颱風", url: typhoonUrl, updated: "2026-12-31T01:00:00+08:00" },
+      ]));
+    if (url === windUrl) return new Response("", { status: 503 });
+    if (url === typhoonUrl) return new Response(typhoon);
+    return new Response("", { status: 503 });
+  });
+  const previous = {
+    items: [{ code: "W25-1", name: "old wind", area: "中壢區", severe: true,
+      issuedAt: new Date(now - 3600_000).toISOString(), validTo: new Date(now + 3600_000).toISOString(), backup: true }],
+    checkedAt: "2026-12-31T00:30:00.000Z",
+  };
+  const result = await getBackupWarnings(previous, now);
+  assert.ok(warns.some((message) => message.includes(windUrl)));
+  assert.deepEqual(result.items.map((item) => item.code), ["TY_WARN", "W25-1"]);
+  assert.equal(result.items[0].backup, true);
+});
+
+test("getBackupWarnings throws without previous and new items, and sets checkedAt null otherwise", async (t) => {
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  const windUrl = "https://example.test/caps/wind.cap";
+  const wind = (await ncdrFixture("wind.xml"))
+    .replace("<areaDesc>新北市貢寮區</areaDesc>", "<areaDesc>桃園市中壢區</areaDesc>");
+  let feed = `<feed xmlns="http://www.w3.org/2005/Atom"></feed>`;
+  mockNcdrFetch(t, (url) => {
+    if (url === NCDR_ACTIVE_URL) return new Response(feed);
+    if (url === windUrl) return new Response(wind);
+    return new Response("", { status: 503 });
+  });
+  await assert.rejects(getBackupWarnings(undefined, now), /沒有可用/);
+
+  clearFetchCache();
+  feed = atomFeed([{ title: "強風", url: windUrl }]);
+  const first = await getBackupWarnings(undefined, now);
+  assert.equal(first.checkedAt, null);
+  assert.equal(first.backupAt, new Date(now).toISOString());
+  assert.equal(first.items.length, 1);
+  assert.equal(first.items[0].backup, true);
+
+  clearFetchCache();
+  feed = `<feed xmlns="http://www.w3.org/2005/Atom"></feed>`;
+  const previous = { items: [], checkedAt: "2026-12-31T00:30:00.000Z", source: CWA_WARN_CONTENT_URL };
+  const kept = await getBackupWarnings(previous, now);
+  assert.equal(kept.checkedAt, previous.checkedAt);
+  assert.equal(kept.source, previous.source);
+  assert.deepEqual(kept.items, []);
+  assert.equal(kept.backupAt, new Date(now).toISOString());
+});
+
+test("getBackupWarnings reads five newest thunderstorm entries and warns on more", async (t) => {
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  const thunder = (await ncdrFixture("thunderstorm.xml")).replace("新北市貢寮區", "桃園市中壢區");
+  const urls = Array.from({ length: 6 }, (_, index) => `https://example.test/caps/thunder-${index}.cap`);
+  const entries = urls.map((url, index) => ({
+    title: "雷雨",
+    url,
+    updated: new Date(Date.parse("2026-12-31T02:00:00+08:00") - index * 60_000).toISOString(),
+  }));
+  const { calls, warns } = mockNcdrFetch(t, (url) => {
+    if (url === NCDR_ACTIVE_URL) return new Response(atomFeed(entries));
+    if (urls.includes(url)) return new Response(thunder);
+    return new Response("", { status: 503 });
+  });
+  const result = await getBackupWarnings(undefined, now);
+  assert.equal(result.items.length, 5);
+  assert.ok(!calls.includes(urls[5]));
+  assert.equal(calls.filter((url) => urls.includes(url)).length, 5);
+  assert.ok(warns.some((message) => message.includes("6") && message.includes("5")));
+});
+
+test("getBackupWarnings throws when the active list fails", async (t) => {
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  mockNcdrFetch(t, () => new Response("", { status: 503 }));
+  await assert.rejects(getBackupWarnings(undefined, now), /Fetch failed 503/);
+});
+
+test("collect uses the NCDR warning backup only when getWarnings fails", async (t) => {
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  const windUrl = "https://example.test/caps/wind.cap";
+  const wind = (await ncdrFixture("wind.xml"))
+    .replace("<areaDesc>新北市貢寮區</areaDesc>", "<areaDesc>桃園市中壢區</areaDesc>");
+  let cwaOk = false;
+  const { calls, logs, errors } = mockNcdrFetch(t, (url) => {
+    if (url === CWA_WARN_CONTENT_URL)
+      return cwaOk ? new Response("var WarnAll = [];\nvar WarnContent = {};") : new Response("", { status: 503 });
+    if (url === CWA_WARN_TOWN_URL) return new Response("var WarnTown = {'6800200':[]};");
+    if (url === NCDR_ACTIVE_URL) return new Response(atomFeed([{ title: "強風", url: windUrl }]));
+    if (url === windUrl) return new Response(wind);
+    return new Response("", { status: 503 });
+  });
+  const previous = {
+    warnings: {
+      items: [{ code: "W26-1", name: "old rain", area: "中壢區", severe: false,
+        issuedAt: new Date(now - 3600_000).toISOString(), validTo: new Date(now + 3600_000).toISOString(), backup: true }],
+      checkedAt: "2026-12-31T00:30:00.000Z",
+      source: CWA_WARN_CONTENT_URL,
+    },
+  };
+  const result = await collect(previous, [], ["warnings"]);
+  const warnings = result.summary.warnings;
+  assert.deepEqual(warnings.items.map((item) => item.name), ["陸上強風特報（黃色燈號）"]);
+  assert.equal(warnings.checkedAt, previous.warnings.checkedAt);
+  assert.equal(warnings.source, previous.warnings.source);
+  assert.ok(warnings.backupAt);
+  assert.ok(errors.some((message) => message.startsWith("[warnings]")));
+  assert.ok(logs.some((message) => message.includes("backup") && message.includes("1")));
+
+  calls.length = 0;
+  logs.length = 0;
+  cwaOk = true;
+  clearFetchCache();
+  const ok = await collect({}, [], ["warnings"]);
+  assert.ok(!calls.some((url) => url.startsWith("https://alerts.ncdr.nat.gov.tw")));
+  assert.ok(!("backupAt" in ok.summary.warnings));
+  assert.deepEqual(ok.summary.warnings.items, []);
+});
+
+test("collect keeps previous warnings when the NCDR backup also fails", async (t) => {
+  const { warns, errors } = mockNcdrFetch(t, (url) => {
+    if (url === CWA_WARN_CONTENT_URL || url === CWA_WARN_TOWN_URL || url === NCDR_ACTIVE_URL)
+      return new Response("", { status: 503 });
+    return new Response("", { status: 503 });
+  });
+  const previous = {
+    warnings: {
+      items: [{ code: "W27", name: "濃霧特報", area: "中壢區", severe: false,
+        issuedAt: "2026-12-31T00:00:00.000Z", validTo: "2026-12-31T03:00:00.000Z" }],
+      checkedAt: "2026-12-31T00:30:00.000Z",
+      source: CWA_WARN_CONTENT_URL,
+    },
+  };
+  const result = await collect(previous, [], ["warnings"]);
+  assert.deepEqual(result.summary.warnings, previous.warnings);
+  assert.ok(errors.some((message) => message.startsWith("[warnings]")));
+  assert.ok(warns.some((message) => message.includes("backup")));
+});
+
 test("大雨特報 turns the dashboard red, below 豪雨 and until it expires", () => {
   const now = Date.parse("2026-12-29T00:00:00Z");
   const at = (h) => new Date(now + h * 3600_000).toISOString();
@@ -439,6 +833,39 @@ test("index.html reloads until app.js has started, but not while the site is dow
   assert.deepEqual(await run(undefined, async () => { throw new Error("offline"); }), { reloads: 0, stopped: false });
   assert.deepEqual(await run(true, async () => ({ ok: true })), { reloads: 0, stopped: true });
   assert.match(await read("app.js"), /^window\.dashboardStarted = true;/m);
+});
+
+test("warningsLate is true when warnings exist but checkedAt is missing or invalid", async () => {
+  const source = await readFile(new URL("../docs/app.js", import.meta.url), "utf-8");
+  const body = source.match(/\nfunction dataHealth\(now\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(body);
+  const make = new Function("data", "quakes", `
+    const STALE_MS = 3 * 3600_000;
+    const QUAKE_LATE_MS = 30 * 60_000;
+    const WEATHER_LATE_MS = 3 * 3600_000;
+    const FORECAST_LATE_MS = 3 * 3600_000;
+    const WARNINGS_LATE_MS = 40 * 60_000;
+    ${body}
+    return dataHealth;
+  `);
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  const health = (warnings) => make(
+    { generatedAt: new Date(now).toISOString(), warnings },
+    { checkedAt: new Date(now).toISOString() },
+  )(now);
+  assert.equal(health({ items: [], checkedAt: new Date(now).toISOString() }).warningsLate, false);
+  assert.equal(health({ items: [], checkedAt: new Date(now - 39 * 60_000).toISOString() }).warningsLate, false);
+  assert.equal(health({ items: [], checkedAt: new Date(now - 41 * 60_000).toISOString() }).warningsLate, true);
+  assert.equal(health({ items: [] }).warningsLate, true);
+  assert.equal(health({ items: [], checkedAt: "bad" }).warningsLate, true);
+  assert.equal(health({ items: [], checkedAt: null }).warningsLate, true);
+  assert.equal(health(undefined).warningsLate, false);
+});
+
+test("the alert detail marks backup warnings right after the area and validity", async () => {
+  const source = await readFile(new URL("../docs/app.js", import.meta.url), "utf-8");
+  assert.match(source, /const warningDetail = \(w, backupNote\) => \[w\.area, validity\(w\), backupNote\]/);
+  assert.match(source, /const backupNote = alert\.warnings\.some\(\(w\) => w\.backup\) \? "特報為備援資料" : ""/);
 });
 
 const quakePath = "/V8/C/E/EQ/EQ115083-1221-172337.html"; // 2026-12-21 17:23:37 in Taipei

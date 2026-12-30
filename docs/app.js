@@ -89,6 +89,7 @@ function powerText(power) {
 }
 
 const validity = (w) => (w.validTo ? `至 ${fmtDay.format(new Date(w.validTo))} ${fmtTime.format(new Date(w.validTo))}` : "");
+const warningDetail = (w, backupNote) => [w.area, validity(w), backupNote].filter(Boolean).join("，");
 
 function renderAlert(now) {
   const shown = activeQuakes(quakes, closedQuakes, now);
@@ -97,6 +98,7 @@ function renderAlert(now) {
   const severe = alert.warnings.filter((w) => w.severe);
   const heavyRain = alert.level === "red" ? alert.warnings.find(isHeavyRain) : null;
   const others = alert.warnings.filter((w) => !w.severe && w !== heavyRain).map((w) => w.name);
+  const backupNote = alert.warnings.some((w) => w.backup) ? "特報為備援資料" : "";
   document.body.dataset.level = alert.level;
 
   const powerState = alert.power?.state;
@@ -112,7 +114,7 @@ function renderAlert(now) {
     // Several at once: names only, so the bar stays on one line.
     const several = severe.length > 1;
     title = severe.map((w) => (several ? w.name.replace(/（.*?）/g, "") : w.name)).join("・");
-    detail = [several ? "" : [severe[0].area, validity(severe[0])].filter(Boolean).join("，"), waterText(alert.water), rainText(alert), powerText(alert.power), ...others];
+    detail = [several ? backupNote : warningDetail(severe[0], backupNote), waterText(alert.water), rainText(alert), powerText(alert.power), ...others];
   } else {
     // Name whatever put the dashboard at this level.
     const causes = heavyRain ? [heavyRain.name] : [];
@@ -121,7 +123,7 @@ function renderAlert(now) {
       causes.push({ red: "即將降雨", yellow: "降雨注意", normal: "目前無警示", unknown: "無法判斷警示" }[alert.level]);
     if (powerCause) causes.push(powerCause);
     title = causes.join("・");
-    detail = [heavyRain && [heavyRain.area, validity(heavyRain)].filter(Boolean).join("，"), waterText(alert.water), rainText(alert), powerText(alert.power), ...others];
+    detail = [heavyRain ? warningDetail(heavyRain, backupNote) : backupNote, waterText(alert.water), rainText(alert), powerText(alert.power), ...others];
   }
   detail = detail.filter(Boolean).join("　");
   text("alertTitle", title);
@@ -366,7 +368,8 @@ function dataHealth(now) {
   const weather = data?.weather;
   const weatherLate = now - Date.parse(weather?.observedAtIso) > WEATHER_LATE_MS
     || now - Date.parse(weather?.forecastAt) > FORECAST_LATE_MS;
-  const warningsLate = now - Date.parse(data?.warnings?.checkedAt) > WARNINGS_LATE_MS;
+  const warningsLate = Boolean(data?.warnings)
+    && !(now - Date.parse(data?.warnings?.checkedAt) < WARNINGS_LATE_MS);
   return { times, age, stale, old, weatherLate, warningsLate, quakeLate };
 }
 

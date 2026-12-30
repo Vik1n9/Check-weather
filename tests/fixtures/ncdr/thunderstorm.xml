@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2">
+    <identifier>cwa.gov.tw_thunderstorm_20261219174025_000</identifier>
+    <sender>wfc.fss@cwa.gov.tw</sender>
+    <sent>2026-12-19T17:41:49+08:00</sent>
+    <status>Actual</status>
+    <msgType>Alert</msgType>
+    <scope>Public</scope>
+    <info>
+        <language>zh-TW</language>
+        <category>Met</category>
+        <event>雷雨</event>
+        <responseType>Shelter</responseType>
+        <urgency>Expected</urgency>
+        <severity>Severe</severity>
+        <certainty>Observed</certainty>
+        <eventCode> <!--NCDR要求的介接參數-->
+            <valueName>profile:CAP-TWP:Event:1.0</valueName>
+            <value>thunderstorm</value>
+        </eventCode>
+        <effective>2026-12-19T17:40:00+08:00</effective>
+        <onset>2026-12-19T17:40:00+08:00</onset>
+        <expires>2026-12-19T18:40:00+08:00</expires>
+        <senderName>中央氣象署</senderName>
+        <headline>雷雨即時訊息</headline>
+        <description>115年12月19日17時40分氣象署發布大雷雨即時訊息，持續時間至18時40分；有短延時強降雨發生，並伴隨較強陣風，請慎防溪(河)水暴漲、低能見度</description>
+        <instruction>戶外活動應留意可能被強風吹起的物品或掉落物。行駛中車輛如遭遇強風，應配合相關單位宣導以維護行車安全。能見度低，請注意行車安全、減速慢行。切勿在河流、溪澗或低窪地區逗留。請進入室內，遠離山頂、屋頂、涼亭、獨立樹下、溪流或水塘，位於空曠區域應蹲下並盡量減少與地面接觸的面積。避免從事水上活動，如釣魚、划船、游泳等。登山及其他戶外活動人士，請攜帶收音機，持續注意中央氣象署發布的最新天氣訊息。</instruction>
+        <web>https://www.cwa.gov.tw/V8/C/P/Warning/W33.html</web>
+        <parameter>
+            <valueName>CMAMtext</valueName>
+            <value></value>
+        </parameter>
+        <parameter>
+            <valueName>CHANNEL</valueName>
+            <value>14,0</value>
+        </parameter>
+        <parameter>
+            <valueName>TVtext</valueName>
+            <value>氣象署發布大雷雨即時訊息，估計持續至12/19 18:40，陸地：新北。</value>
+        </parameter>
+        <parameter>
+            <valueName>counties</valueName>
+            <value>新北市</value>
+        </parameter>
+        <parameter>
+            <valueName>townships</valueName>
+            <value>新北市貢寮區</value>
+        </parameter>
+        <parameter>
+            <valueName>coastal_counties</valueName>
+            <value></value>
+        </parameter>
+        <parameter>
+            <valueName>coastal_townships</valueName>
+            <value></value>
+        </parameter>
+        <parameter>
+            <valueName>sea_description</valueName>
+            <value>None</value>
+        </parameter>
+        <parameter>
+            <valueName>sea_instruction</valueName>
+            <value>None</value>
+        </parameter>
+        <parameter>
+            <valueName>land_description</valueName>
+            <value>有短延時強降雨發生，並伴隨較強陣風，請慎防溪(河)水暴漲、低能見度</value>
+        </parameter>
+        <parameter>
+            <valueName>land_instruction</valueName>
+            <value>戶外活動應留意可能被強風吹起的物品或掉落物。行駛中車輛如遭遇強風，應配合相關單位宣導以維護行車安全。能見度低，請注意行車安全、減速慢行。切勿在河流、溪澗或低窪地區逗留。請進入室內，遠離山頂、屋頂、涼亭、獨立樹下、溪流或水塘，位於空曠區域應蹲下並盡量減少與地面接觸的面積。避免從事水上活動，如釣魚、划船、游泳等。登山及其他戶外活動人士，請攜帶收音機，持續注意中央氣象署發布的最新天氣訊息。</value>
+        </parameter>
+        <parameter> <!--雷雨胞編號-->
+            <valueName>serial_number</valueName>
+            <value>1150787</value>
+        </parameter>
+        <parameter> <!--NCDR要求的介接參數-->
+            <valueName>alert_title</valueName>
+            <value>雷雨即時訊息</value>
+        </parameter>
+        <parameter> <!--NCDR要求的介接參數-->
+            <valueName>alert_color</valueName>
+            <value>橙色</value>
+        </parameter>
+        <parameter> <!--Google crisis map 跟 public alert要用的參數-->
+            <valueName>website_color</valueName>
+            <value>255,128,0</value>
+        </parameter>
+        <parameter> <!--是否發布細胞廣播-->
+            <valueName>CB_enabled</valueName>
+            <value>0</value>
+        </parameter>
+        <area>
+            <areaDesc>新北市(共1個鄉鎮)</areaDesc>
+            <polygon>25.0238,121.9260 25.0003,121.9232 24.9918,121.9651 25.0101,121.9754 25.0238,121.9260</polygon>
+        </area>
+    </info>
+</alert>

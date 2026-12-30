@@ -59,6 +59,7 @@ test("each option of each category gives the expected alert result", () => {
       stale: ["normal", "normal", "normal"],
       weatherLate: ["unknown", "unknown", "normal"],
       warningsLate: ["normal", "normal", "normal"],
+      warningsBackup: ["severe", "normal", "normal"],
       quakeLate: ["normal", "normal", "normal"],
     },
   };
@@ -75,6 +76,23 @@ test("each option of each category gives the expected alert result", () => {
       );
     }
   }
+});
+
+test("warningsBackup marks the backup item and keeps checkedAt 45 minutes old", () => {
+  const now = Date.parse("2026-12-30T03:00:00Z");
+  const system = CATEGORIES.find((category) => category.key === "system");
+  const values = system.options.map((option) => option.value);
+  assert.equal(values.indexOf("warningsBackup"), values.indexOf("warningsLate") + 1);
+  assert.equal(system.options.find((option) => option.value === "warningsBackup").label, "特報改用備援資料");
+
+  const data = buildData({ system: "warningsBackup" }, now, now);
+  const warnings = data.summary.warnings;
+  assert.equal(warnings.checkedAt, new Date(now - 45 * 60_000).toISOString());
+  assert.equal(warnings.backupAt, new Date(now).toISOString());
+  assert.equal(warnings.items.length, 1);
+  assert.equal(warnings.items[0].name, "陸上強風特報（黃色燈號）");
+  assert.equal(warnings.items[0].backup, true);
+  assert.ok(Date.parse(warnings.items[0].validTo) > now);
 });
 
 test("power scenarios evaluate to their official light and reservoir data has no history", () => {

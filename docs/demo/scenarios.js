@@ -84,6 +84,7 @@ export const CATEGORIES = [
       { value: "stale", label: "資料過舊" },
       { value: "weatherLate", label: "氣象停止更新" },
       { value: "warningsLate", label: "特報停止更新" },
+      { value: "warningsBackup", label: "特報改用備援資料" },
       { value: "quakeLate", label: "地震偵測中斷" },
     ],
   },
@@ -312,8 +313,21 @@ export function buildData(selection, now, quakeAt = now) {
   const slots = rainSlots(chosen.rain, nowMs);
   const stale = chosen.system === "stale";
   const generatedAt = new Date(stale ? nowMs - 4 * HOUR : nowMs).toISOString();
-  const warningsAge = stale ? 4 * HOUR : chosen.system === "warningsLate" ? 0.75 * HOUR : 0;
+  const warningsBackup = chosen.system === "warningsBackup";
+  const warningsAge = stale ? 4 * HOUR : chosen.system === "warningsLate" || warningsBackup ? 0.75 * HOUR : 0;
   const warningsCheckedAt = new Date(nowMs - warningsAge).toISOString();
+  const warningList = warningItems(chosen.warning, nowMs);
+  if (warningsBackup) {
+    warningList.push({
+      code: "W25-1",
+      name: "陸上強風特報（黃色燈號）",
+      area: "中壢區",
+      severe: true,
+      issuedAt: new Date(nowMs).toISOString(),
+      validTo: new Date(nowMs + 6 * HOUR).toISOString(),
+      backup: true,
+    });
+  }
   const quakesCheckedAt = new Date(chosen.system === "quakeLate" ? nowMs - HOUR : nowMs).toISOString();
   const weatherMs = chosen.system === "weatherLate" ? nowMs - 5 * HOUR : nowMs;
   const power = powerData(chosen.power, nowMs);
@@ -344,8 +358,9 @@ export function buildData(selection, now, quakeAt = now) {
       },
       water,
       warnings: {
-        items: warningItems(chosen.warning, nowMs),
+        items: warningList,
         checkedAt: warningsCheckedAt,
+        ...(warningsBackup ? { backupAt: new Date(nowMs).toISOString() } : {}),
         source: "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js",
       },
       power,

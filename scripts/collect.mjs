@@ -12,6 +12,7 @@ import {
   getWaterStationOpenData,
   getTodayRainProbability,
   getWarnings,
+  getBackupWarnings,
   getPower,
   appendWaterHistory,
   computeTodayHighLow,
@@ -118,6 +119,19 @@ export async function collect(previous = {}, history = [], parts = Object.keys(S
   const kept = { status: "kept" };
   const { weather: weatherR = kept, water: waterR = kept, warnings: warningsR = kept, power: powerR = kept } = results;
 
+  // The warning backup is only asked when the main source failed. Keep the
+  // previous warnings if it fails too.
+  let warningsResult = warningsR;
+  if (warningsR.status === "rejected") {
+    try {
+      const backup = await getBackupWarnings(previous.warnings);
+      warningsResult = { status: "fulfilled", value: backup };
+      console.log(`[warnings] backup used: ${backup.items.length} items`);
+    } catch (error) {
+      console.warn(`[warnings] backup failed: ${error.message}`);
+    }
+  }
+
   const weather = weatherR.status === "fulfilled" ? weatherR.value : previous.weather ?? null;
   // Slots are absolute times, so the last forecast is kept, with its own time: the
   // page does not call it "no rain" once it is too old.
@@ -134,7 +148,7 @@ export async function collect(previous = {}, history = [], parts = Object.keys(S
       ? waterR.value
       : previous.water ?? { found: false, station: TARGET_STATION, liveUrl: RIVER_URL, note: "暫時無法取得水位資料。" },
     // Kept with its own checkedAt, so the page can tell "no warnings" from "stale".
-    warnings: warningsR.status === "fulfilled" ? warningsR.value : previous.warnings ?? null,
+    warnings: warningsResult.status === "fulfilled" ? warningsResult.value : previous.warnings ?? null,
     power: powerR.status === "fulfilled" ? powerR.value : previous.power ?? null,
     generatedAt: new Date().toISOString(),
     generatedAtTaipei: taipeiClock(),

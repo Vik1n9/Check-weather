@@ -483,6 +483,7 @@ export const SCWEB_HOME_URL = "https://scweb.cwa.gov.tw/";
 export const SCWEB_DETAIL_BASE = "https://scweb.cwa.gov.tw/zh-tw/earthquake/details/";
 export const SCWEB_IMAGE_BASE = "https://scweb.cwa.gov.tw/webdata/OLDEQ/";
 export const NCDR_FEED_URL = "https://alerts.ncdr.nat.gov.tw/RssAtomFeed.ashx?AlertType=6";
+export const NCDR_ACTIVE_URL = "https://alerts.ncdr.nat.gov.tw/RssAtomFeeds.ashx";
 export const QUAKE_CRON = "*/5 * * * *"; // as written in wrangler.jsonc
 export const QUAKE_ALERT_MS = 2 * 3600_000; // how long one stays on the dashboard
 export const BACKUP_CHECK_MS = 55 * 60_000;
@@ -1093,6 +1094,234 @@ export async function getWarnings() {
     checkedAt: new Date().toISOString(),
     source: CWA_WARN_CONTENT_URL,
   };
+}
+
+// ---- NCDR warning backup ---------------------------------------------------
+// The active list carries one Atom entry per alert in force; each entry links to
+// a CAP file with the details. Only CWA alerts of the four kinds we show are used.
+const NCDR_WARNING_TITLES = new Set(["降雨", "強風", "雷雨", "颱風"]);
+const NCDR_KIND_BY_TITLE = { 降雨: "W26", 強風: "W25", 雷雨: "W33", 颱風: "TY_WARN" };
+const NCDR_RAIN_LEVELS = { 大雨: 1, 豪雨: 2, 大豪雨: 3, 超大豪雨: 4 };
+
+const isoUtc = (value) => {
+  const ms = Date.parse(value ?? "");
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+};
+
+export function parseNcdrActive(xml) {
+  const text = String(xml);
+  if (!/<feed\b[^>]*>[\s\S]*<\/feed>/i.test(text) && !/<feed\b[^>]*\/>/i.test(text))
+    throw new Error("NCDR 警特報列表格式改變");
+  const entries = [];
+  for (const match of text.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/gi)) {
+    const body = match[1];
+    const title = htmlText(body.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "");
+    const author = htmlText(
+      body.match(/<author\b[^>]*>[\s\S]*?<name\b[^>]*>([\s\S]*?)<\/name>/i)?.[1] ?? "",
+    );
+    if (!NCDR_WARNING_TITLES.has(title) || author !== "中央氣象署") continue;
+    const updatedAt = htmlText(body.match(/<updated\b[^>]*>([\s\S]*?)<\/updated>/i)?.[1] ?? "");
+    const msgType = htmlText(
+      body.match(/<(?:[\w-]+:)?msgType\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?msgType>/i)?.[1] ?? "",
+    );
+    let url = "";
+    for (const link of body.matchAll(/<link\b[^>]*>/gi)) {
+      const href = attr(link[0], "href").replace(/&amp;/g, "&");
+      if (!href) continue;
+      if (!url || attr(link[0], "rel") === "alternate") url = href;
+      if (attr(link[0], "rel") === "alternate") break;
+    }
+    if (!url || !updatedAt) throw new Error("NCDR 警特報列表格式改變");
+    entries.push({ title, updatedAt, msgType, url });
+  }
+  return entries;
+}
+
+// Parse a CAP alert into its root fields and info blocks. Throws when the text
+// is not a CAP alert at all, so a changed source is never read as "no warning".
+function parseNcdrCapAlert(xml) {
+  const text = String(xml);
+  if (!/<alert\b/i.test(text)) throw new Error("NCDR 警特報 CAP 格式改變");
+  const field = (body, tag) =>
+    htmlText(body.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i"))?.[1] ?? "");
+  const status = field(text, "status");
+  const msgType = field(text, "msgType");
+  const infos = [...text.matchAll(/<info\b[^>]*>([\s\S]*?)<\/info>/gi)].map((match) => {
+    const body = match[1];
+    const params = {};
+    for (const param of body.matchAll(/<parameter\b[^>]*>([\s\S]*?)<\/parameter>/gi)) {
+      const name = field(param[1], "valueName");
+      const value = field(param[1], "value");
+      if (name) params[name] = value;
+    }
+    const areas = [...body.matchAll(/<area\b[^>]*>([\s\S]*?)<\/area>/gi)]
+      .map((area) => field(area[1], "areaDesc"))
+      .filter(Boolean);
+    return {
+      event: field(body, "event"),
+      headline: field(body, "headline"),
+      effective: field(body, "effective"),
+      expires: field(body, "expires"),
+      params,
+      areas,
+    };
+  });
+  const cancelled = msgType === "Cancel" || infos.some((info) => info.headline.includes("解除"));
+  return { status, msgType, infos, cancelled };
+}
+
+function coversWarningArea(info, title) {
+  if (title === "颱風") return true;
+  if (title === "雷雨")
+    return (info.params.townships ?? "").includes(`${TARGET_COUNTY}${TARGET_TOWN.name}`);
+  return info.areas.some(
+    (area) => area === TARGET_COUNTY || area.includes(`${TARGET_COUNTY}${TARGET_TOWN.name}`),
+  );
+}
+
+function warningSpec(info) {
+  const severity = info.params.severity_level ?? "";
+  if (info.event === "降雨") {
+    const known = NCDR_RAIN_LEVELS[severity];
+    const level = known ?? 2;
+    return {
+      title: "降雨",
+      level,
+      code: `W26-${level}`,
+      name: known ? RAIN_LEVELS[level] : info.headline,
+      severe: level >= 2,
+      area: TARGET_TOWN.name,
+    };
+  }
+  if (info.event === "強風") {
+    const known = severity.includes("紅色") ? 3
+      : severity.includes("橙色") ? 2
+      : severity.includes("黃色") ? 1
+      : null;
+    const level = known ?? 1;
+    return {
+      title: "強風",
+      level,
+      code: `W25-${level}`,
+      name: known
+        ? `${info.params.alert_title || "陸上強風特報"}（${WIND_LEVELS[level]}）`
+        : info.headline,
+      severe: true,
+      area: TARGET_TOWN.name,
+    };
+  }
+  if (info.event === "雷雨")
+    return {
+      title: "雷雨",
+      level: 1,
+      code: "W33",
+      name: "大雷雨即時訊息",
+      severe: true,
+      area: TARGET_TOWN.name,
+    };
+  if (info.event === "颱風")
+    return {
+      title: "颱風",
+      level: 1,
+      code: "TY_WARN",
+      name: info.headline,
+      severe: true,
+      area: "臺灣",
+    };
+  return null;
+}
+
+function warningFromCapAlert(alert) {
+  if (alert.status !== "Actual" || alert.cancelled) return null;
+  const candidates = [];
+  for (const info of alert.infos) {
+    const spec = warningSpec(info);
+    if (!spec || !coversWarningArea(info, spec.title)) continue;
+    candidates.push({ info, spec });
+  }
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => b.spec.level - a.spec.level);
+  const { info, spec } = candidates[0];
+  return {
+    code: spec.code,
+    name: spec.name,
+    area: spec.area,
+    severe: spec.severe,
+    issuedAt: isoUtc(info.effective),
+    validTo: isoUtc(info.expires),
+    backup: true,
+  };
+}
+
+export function parseNcdrWarning(xml) {
+  return warningFromCapAlert(parseNcdrCapAlert(xml));
+}
+
+const warningKind = (code) => String(code).split("-")[0];
+
+export async function getBackupWarnings(previous, now = Date.now()) {
+  const at = typeof now === "number" ? now : now.getTime();
+  const entries = parseNcdrActive(await fetchNcdr(NCDR_ACTIVE_URL));
+  const sorted = [...entries].sort(
+    (a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0),
+  );
+  const newestByKind = new Map();
+  for (const entry of sorted) {
+    const kind = NCDR_KIND_BY_TITLE[entry.title];
+    if (kind && !newestByKind.has(kind)) newestByKind.set(kind, entry);
+  }
+
+  const selected = [];
+  const counts = {};
+  for (const entry of sorted) {
+    const kind = NCDR_KIND_BY_TITLE[entry.title];
+    if (!kind) continue;
+    counts[entry.title] = (counts[entry.title] || 0) + 1;
+    if (entry.title === "雷雨") {
+      if (counts[entry.title] <= 5) selected.push({ entry, kind });
+    } else if (entry === newestByKind.get(kind)) {
+      selected.push({ entry, kind });
+    }
+  }
+  if (counts["雷雨"] > 5)
+    console.warn(`[warnings] NCDR 雷雨 has ${counts["雷雨"]} entries; reading the 5 newest`);
+
+  const newItems = [];
+  const capCancelledKinds = new Set();
+  for (const { entry, kind } of selected) {
+    try {
+      const alert = parseNcdrCapAlert(await fetchNcdr(entry.url));
+      if (entry === newestByKind.get(kind) && alert.cancelled) capCancelledKinds.add(kind);
+      const item = entry.msgType === "Cancel" ? null : warningFromCapAlert(alert);
+      if (item) newItems.push(item);
+    } catch (error) {
+      console.warn(`[warnings] NCDR CAP ${entry.url}: ${error.message}`);
+    }
+  }
+
+  const cancelledKinds = new Set(capCancelledKinds);
+  for (const [kind, entry] of newestByKind)
+    if (entry.msgType === "Cancel") cancelledKinds.add(kind);
+
+  const items = [...newItems];
+  const newKinds = new Set(newItems.map((item) => warningKind(item.code)));
+  for (const old of previous?.items ?? []) {
+    const kind = warningKind(old.code);
+    if (newKinds.has(kind)) continue;
+    if (cancelledKinds.has(kind)) continue;
+    if (old.backup === true && !newestByKind.has(kind)) continue;
+    if (old.validTo && Date.parse(old.validTo) < at) continue;
+    if (old.validTo == null) {
+      const issued = Date.parse(old.issuedAt);
+      if (!Number.isFinite(issued) || at - issued > 3 * 3600_000) continue;
+    }
+    items.push(old);
+  }
+
+  if (!previous && !newItems.length) throw new Error("NCDR 備援沒有可用的警特報");
+  const result = { ...(previous ?? {}), items, backupAt: new Date(at).toISOString() };
+  if (!previous) result.checkedAt = null;
+  return result;
 }
 
 // ---- 台電負載與備轉容量 ------------------------------------------------
