@@ -973,9 +973,9 @@ test("warningsLate is true when warnings exist but checkedAt is missing or inval
   assert.equal(health(undefined).warningsLate, false);
 });
 
-test("the alert detail marks backup warnings right after the area and validity", async () => {
+test("the alert detail marks backup warnings at the end, after every reading", async () => {
   const source = await readFile(new URL("../docs/app.js", import.meta.url), "utf-8");
-  assert.match(source, /const warningDetail = \(w, backupNote\) => \[w\.area, validity\(w\), backupNote\]/);
+  assert.match(source, /detail = \[\.\.\.detail, backupNote\]\.filter\(Boolean\)/);
   assert.match(source, /const backupNote = alert\.warnings\.some\(\(w\) => w\.backup\) \? "特報為備援資料" : ""/);
 });
 

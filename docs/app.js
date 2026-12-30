@@ -89,7 +89,7 @@ function powerText(power) {
 }
 
 const validity = (w) => (w.validTo ? `至 ${fmtDay.format(new Date(w.validTo))} ${fmtTime.format(new Date(w.validTo))}` : "");
-const warningDetail = (w, backupNote) => [w.area, validity(w), backupNote].filter(Boolean).join("，");
+const warningDetail = (w) => [w.area, validity(w)].filter(Boolean).join("，");
 
 function renderAlert(now) {
   const shown = activeQuakes(quakes, closedQuakes, now);
@@ -114,7 +114,7 @@ function renderAlert(now) {
     // Several at once: names only, so the bar stays on one line.
     const several = severe.length > 1;
     title = severe.map((w) => (several ? w.name.replace(/（.*?）/g, "") : w.name)).join("・");
-    detail = [several ? backupNote : warningDetail(severe[0], backupNote), waterText(alert.water), rainText(alert), powerText(alert.power), ...others];
+    detail = [several ? "" : warningDetail(severe[0]), waterText(alert.water), rainText(alert), powerText(alert.power), ...others];
   } else {
     // Name whatever put the dashboard at this level.
     const causes = heavyRain ? [heavyRain.name] : [];
@@ -123,9 +123,10 @@ function renderAlert(now) {
       causes.push({ red: "即將降雨", yellow: "降雨注意", normal: "目前無警示", unknown: "無法判斷警示" }[alert.level]);
     if (powerCause) causes.push(powerCause);
     title = causes.join("・");
-    detail = [heavyRain ? warningDetail(heavyRain, backupNote) : backupNote, waterText(alert.water), rainText(alert), powerText(alert.power), ...others];
+    detail = [heavyRain && warningDetail(heavyRain), waterText(alert.water), rainText(alert), powerText(alert.power), ...others];
   }
-  detail = detail.filter(Boolean).join("　");
+  // Last, so that a full line cuts off this note and not a reading.
+  detail = [...detail, backupNote].filter(Boolean).join("　");
   text("alertTitle", title);
   text("alertDetail", detail);
   $("alertTitle").classList.toggle("several", severe.length > 1);
