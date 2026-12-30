@@ -22,15 +22,12 @@
 }
 
 #demoToggle {
-  position: absolute;
-  top: 0;
-  right: 0;
-  max-width: 0.62rem;
+  flex: none; /* beside the title, where the dashboard has its link */
   padding: 0.01rem 0.02rem;
   border: 0.015rem solid #17211c;
   border-radius: 0.06rem;
   font: inherit;
-  font-size: 0.2rem;
+  font-size: 0.16rem;
   font-weight: 700;
   line-height: 1.1;
   color: #17211c;
