@@ -4,7 +4,6 @@
 
 import { intensityRank } from "../docs/alert.js";
 
-export const CWA_CHART_URL = "https://www.cwa.gov.tw/Data/js/3hr/ChartData_3hr_R_AgriM.js";
 export const CWA_GT_URL = "https://www.cwa.gov.tw/Data/js/GT/TableData_GT_R_AgriM.js";
 export const CWA_RADAR_LIST_URL = "https://www.cwa.gov.tw/Data/js/obs_img/Observe_radar.js";
 export const CWA_RADAR_BASE_URL = "https://www.cwa.gov.tw/Data/radar/";
@@ -104,8 +103,8 @@ export async function fetchText(url, options = {}, ttlMs = 60_000) {
 
 // 氣象署 publishes data as scripts of plain `var NAME = <literal>;` statements.
 // Read one of those literals without executing the script (Workers forbid eval).
-// With `key`, only that member is parsed, which keeps the ~400 KB forecast file
-// cheap. Throws on anything that is not a literal; undefined if absent.
+// With `key`, only that member is parsed. Throws on anything that is not a literal;
+// undefined if absent.
 export function readScriptVar(script, name, key) {
   const decl = new RegExp(`\\bvar\\s+${name}\\s*=\\s*`).exec(script);
   if (!decl) return undefined;
@@ -196,42 +195,29 @@ export function taipeiClock(now = new Date()) {
   return new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 16).replace("T", " ").replaceAll("-", "/");
 }
 
-export function parseCwaTime(label) {
-  const clean = htmlText(label);
-  const match = clean.match(/^(\d{2})\s+(\d{2}\/\d{2})\s*\(([^)]+)\)/);
-  return {
-    raw: clean,
-    hour: match ? `${match[1]}:00` : clean,
-    date: match ? match[2] : "",
-    weekday: match ? match[3] : "",
-  };
+// 溫度 row of the station's 逐三小時 page: [{ date: "12/30", hour: "23:00", temperatureC: 18 }].
+export function parseForecastTemps(html) {
+  const dayDate = {};
+  for (const m of html.matchAll(/id="PC3_(D\d+)"[^>]*>\s*(\d{2}\/\d{2})/g))
+    dayDate[m[1]] = m[2];
+  return [...html.matchAll(
+    /headers="PC3_T PC3_D\d+ PC3_(D\d+)H(\d{2})[^"]*"[^>]*>\s*<span class="tem-C[^>]*>\s*(-?\d+)/g,
+  )].map((m) => ({ date: dayDate[m[1]] ?? "", hour: `${m[2]}:00`, temperatureC: Number(m[3]) }));
 }
 
 export async function getWeather() {
-  const [chartScript, gtScript] = await Promise.all([
-    fetchText(CWA_CHART_URL),
-    fetchText(CWA_GT_URL),
-  ]);
-  const station = readScriptVar(chartScript, "TempArray_3hr", TARGET_PID);
-  if (!station) throw new Error(`CWA station ${TARGET_PID} not found`);
-
-  const times = readScriptVar(chartScript, "Time_3hr")?.C || [];
-  const items = times.map((label, index) => {
-    const wx = station.Wx.C[index] || ["", "無資料"];
-    return {
-      ...parseCwaTime(label),
-      temperatureC: station.C.T[index],
-      apparentTemperatureC: station.C.AT[index],
-      weather: wx[1],
-      weatherCode: wx[0],
-    };
-  });
+  // CWA also has one file with this forecast for every station, but it is 394 KB, and
+  // the Worker has 10 ms of CPU time per run. The two agreed in all 40 values (2026-12-30).
+  const source = `${CWA_AGRIM_3HR_BASE}${TARGET_PID}_3hr_PC.html`;
+  const [page, gtScript] = await Promise.all([fetchText(source), fetchText(CWA_GT_URL)]);
+  const forecast = parseForecastTemps(page);
+  if (!forecast.length) throw new Error(`CWA station ${TARGET_PID} has no forecast`);
 
   const now = readScriptVar(gtScript, "GT", TARGET_PID) || {};
   return {
     station: "農工中心",
     pid: TARGET_PID,
-    source: CWA_CHART_URL,
+    source,
     observedAt: htmlText(readScriptVar(gtScript, "GT_Time")?.C || ""),
     current: {
       temperatureC: now.C_T,
@@ -241,7 +227,7 @@ export async function getWeather() {
       sunrise: now.Sunrise,
       sunset: now.Sunset,
     },
-    forecast: items,
+    forecast,
     updatedAt: new Date().toISOString(),
   };
 }

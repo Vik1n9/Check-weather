@@ -48,26 +48,25 @@ async function prefetchWeather() {
 }
 
 // ---- Water (新街橋 river-stage station, plain HTTP) ------------------------
-// Two complementary官方 sources: the Default.aspx repeater (溪流 + level) and the
-// map POI feed (bank height, observed time, and the live station image the map
-// popup shows). The image is a plain <img>, so — unlike the X-Frame-Options
-// guarded map page — it can be embedded / opened directly.
-// Both live on winfo.tycg.gov.tw; 桃園開放資料 is a separate host carrying the
-// same station and fills in whatever winfo did not deliver.
+// 桃園開放資料 carries the level, time, warning levels and the live station image in
+// one 56 KB file. winfo.tycg.gov.tw has the same station in three more requests; it
+// is asked only when open data has no level, because it refuses most connections from
+// Cloudflare and GitHub, and its 317 KB map page costs much of the Worker's CPU time.
 async function prefetchWater() {
-  const [riverR, poiR, chartR, openR] = await Promise.allSettled([
+  const [openR] = await Promise.allSettled([getWaterStationOpenData()]);
+  if (openR.status === "rejected") console.warn(`[water] open data: ${openR.reason?.message}`);
+  const open = openR.status === "fulfilled" ? openR.value : { found: false };
+  const skipped = { status: "fulfilled", value: { found: false } };
+  const [riverR, poiR, chartR] = open.found ? [skipped, skipped, skipped] : await Promise.allSettled([
     getRiverStation(TARGET_STATION),
     getWaterStationPOI(TARGET_STATION),
     getWaterStationChart(),
-    getWaterStationOpenData(),
   ]);
   const river = riverR.status === "fulfilled" ? riverR.value : { found: false };
   const poi = poiR.status === "fulfilled" ? poiR.value : { found: false };
-  const open = openR.status === "fulfilled" ? openR.value : { found: false };
   if (riverR.status === "rejected") console.warn(`[water] map page: ${riverR.reason?.message}`);
   if (poiR.status === "rejected") console.warn(`[water] POI feed: ${poiR.reason?.message}`);
   if (chartR.status === "rejected") console.warn(`[water] cross-section: ${chartR.reason?.message}`);
-  if (openR.status === "rejected") console.warn(`[water] open data: ${openR.reason?.message}`);
   // The cross-section detail (水位圖) — banks, 黃/紅警戒, 海拔高, current level.
   // Optional: if it's momentarily down the rest of the water card still renders.
   const chart = chartR.status === "fulfilled" && chartR.value.found ? chartR.value : open.chart ?? null;
@@ -105,25 +104,21 @@ async function prefetchWater() {
 }
 
 // ---- All sources ----------------------------------------------------------
-// `previous` and `history` are the last stored results (or {} and []).
-export async function collect(previous = {}, history = []) {
-  const [weatherR, waterR, warningsR, powerR] = await Promise.allSettled([
-    prefetchWeather(),
-    prefetchWater(),
-    getWarnings(),
-    getPower(),
-  ]);
-  for (const [name, r] of Object.entries({
-    weather: weatherR,
-    water: waterR,
-    warnings: warningsR,
-    power: powerR,
-  }))
+const SOURCES = { weather: prefetchWeather, water: prefetchWater, warnings: getWarnings, power: getPower };
+
+// `previous` and `history` are the last stored results (or {} and []). `parts` names
+// the sources to ask; the others keep their previous value, as a failed one does.
+export async function collect(previous = {}, history = [], parts = Object.keys(SOURCES)) {
+  const settled = await Promise.allSettled(parts.map((name) => SOURCES[name]()));
+  const results = Object.fromEntries(parts.map((name, i) => [name, settled[i]]));
+  for (const [name, r] of Object.entries(results))
     if (r.status === "rejected") console.error(`[${name}] ${r.reason?.message}`);
+  const kept = { status: "kept" };
+  const { weather: weatherR = kept, water: waterR = kept, warnings: warningsR = kept, power: powerR = kept } = results;
 
   const weather = weatherR.status === "fulfilled" ? weatherR.value : previous.weather ?? null;
   // Slots are absolute times, so an older forecast stays usable until it runs out.
-  if (weather && !weather.rainSlots) weather.rainSlots = previous.weather?.rainSlots ?? null;
+  if (weatherR.status === "fulfilled" && !weather.rainSlots) weather.rainSlots = previous.weather?.rainSlots ?? null;
 
   const summary = {
     weather,
@@ -138,10 +133,8 @@ export async function collect(previous = {}, history = []) {
     generatedAt: new Date().toISOString(),
     generatedAtTaipei: taipeiClock(),
   };
-  console.log(
-    `weather: ${weatherR.status}, warnings: ${warningsR.status}, water: ${summary.water?.found ? "found" : "missing"}, ` +
-    `power: ${powerR.status}`,
-  );
+  console.log(parts.map((name) =>
+    `${name}: ${name === "water" ? (summary.water?.found ? "found" : "missing") : results[name].status}`).join(", "));
   return {
     summary,
     history: appendWaterHistory(

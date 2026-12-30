@@ -7,7 +7,7 @@
 
 | 站台 | 資料更新 | 用途 |
 |---|---|---|
-| **https://dashboard.voriens.dev/**（Cloudflare Workers） | Cron Trigger 每小時 30 分；台電每 10 分鐘 | **電視看板** |
+| **https://dashboard.voriens.dev/**（Cloudflare Workers） | Cron Trigger 每小時 30–34 分；台電每 10 分鐘 | **電視看板** |
 | [GitHub Pages](https://vik1n9.github.io/Check-weather/) | GitHub Actions，設定每小時，但可能延遲數小時 | 過渡／備用 |
 
 GitHub 排程為盡力而為：2026-12 設定為每 2 小時，實測間隔約 5–9 小時，不適合用來判斷 3 小時內的警示。
@@ -77,7 +77,7 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
 - **中央氣象署農業氣象站 M024（農工中心）**：以「今日最低／最高溫」為主要大字顯示，其次才是目前溫度；
   並抓取農工中心今日降雨機率（逐三小時預報模組的 12 小時 PoP，取當日最大值）顯示在最低／最高溫旁。
   三個溫度大字與體感溫度依溫度漸變：13°C 以下深藍、21.5°C 黃、30°C 以上紅（`docs/temp-color.js`）。
-- **桃園市水情資訊網 — 新街橋**：從地圖 POI 來源（`proxy.ashx?op=GetAlertInfoPOI&type=WStation`）
+- **備援來源：桃園市水情資訊網 — 新街橋**：開放資料沒有水位時才使用。從地圖 POI 來源（`proxy.ashx?op=GetAlertInfoPOI&type=WStation`）
   讀取新街橋即時水位、河岸高度、觀測時間與「官方測站即時影像」。該影像是純 `<img>`，
   不受地圖頁 `X-Frame-Options` 限制，因此可由瀏覽器直接載入；
   Worker 每次排程會存一張截圖（`/data/camera.jpg`）並標示時間；抓不到時才由瀏覽器直接載入，再失敗則顯示提示文字。即時水位另以 `Default.aspx` 取得溪流名稱與備援水位。
@@ -86,9 +86,9 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
   `20160519140201`，取自 `water.aspx` 本局列管水位站清單的「詳細資訊」連結）。該頁把海拔高、
   左右岸高度、黃／紅警戒水位、封橋警戒線、目前水位與三小時水位／雨量歷線都以行內 JS 變數內嵌，
   預抓時直接解析。頁面以行內 SVG 重繪此剖面圖，顯示在即時水位影像旁。
-- **備援來源 — 桃園市政府開放資料**：`winfo.tycg.gov.tw` 自 2026-10-28 起無法從 GitHub Actions 連線，
-  因此同時讀取[「桃園市政府自建水位站」](https://data.gov.tw/dataset/178962)（同一測站編號，含水位、
-  黃／紅警戒值、觀測時間與影像網址），補上水情網未回傳的欄位。該資料集沒有兩岸高度與海拔高，
+- **主要來源 — 桃園市政府開放資料**：`winfo.tycg.gov.tw` 自 2026-10-28 起無法從 GitHub Actions 連線，
+  2026-12-30 從 Cloudflare 也連續逾時，且地圖頁 317 KB，解析費時，因此優先讀取[「桃園市政府自建水位站」](https://data.gov.tw/dataset/178962)（同一測站編號，含水位、
+  黃／紅警戒值、觀測時間與影像網址）。該資料集沒有兩岸高度與海拔高，
   剖面圖改用 `TARGET_STATION_SURVEY` 的固定值（海拔高 = 123.893 m + 水位）；測站若重新測量需手動更新。
 - **水位紀錄**：每次預抓把水位讀值累加到 `water-history.json`（保留 30 天）。頁面已不顯示累積水位圖。
 - **台電負載**：[台電開放資料](https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json)，每 10 分鐘更新，
@@ -107,28 +107,29 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
 
 | 項目 | 每天 | 上限 |
 |---|---|---|
-| KV 寫入 | 約 528 次：地震 288、台電 144、每小時資料 72、備援檢查約 24 | [1,000](https://developers.cloudflare.com/kv/platform/limits/) |
+| KV 寫入 | 約 576 次：地震 288、台電 144、每小時資料 120、備援檢查約 24 | [1,000](https://developers.cloudflare.com/kv/platform/limits/) |
 | KV 讀取 | 約 5,100 次 | 100,000 |
 | Worker 請求 | 約 4,350 次 | [100,000](https://developers.cloudflare.com/workers/platform/limits/) |
 
 上限以整個 Cloudflare 帳號計。縮短更新間隔前先重算 KV 寫入次數。
-免費方案每次執行的運算時間上限標示為 10 毫秒。2026-12-30 紀錄：每小時排程 12–14 毫秒，仍執行成功。
+免費方案每次執行的運算時間上限為 [10 毫秒](https://developers.cloudflare.com/workers/platform/limits/)，整個帳號最多 5 個排程。
+2026-12-30 紀錄：一次抓完所有來源需 13–34 毫秒，所以每小時的資料分三次抓：30 分氣象、32 分新街溪、34 分警特報。
+三次寫在同一個 cron 式子，只算一個排程（`worker/index.js` 的 `STEPS`）。新增來源時放進最輕的一次，並查 log 的 `cpuTimeMs`。
 
 ## 架構
 
 ```
-Cloudflare Cron（每小時 30 分；地震每 5 分鐘、台電每 10 分鐘）→ worker/index.js → 寫入 KV → 回應 /data/*.json
+Cloudflare Cron（每小時 30／32／34 分；地震每 5 分鐘、台電每 10 分鐘）→ worker/index.js → 寫入 KV → 回應 /data/*.json
 GitHub Actions（每小時／可手動）→ scripts/prefetch.mjs → docs/data/（以下路徑）
   └─ 兩者共用 scripts/collect.mjs
-       ├─ 氣象署 .js → 今日最高/最低溫              → docs/data/summary.json
-       ├─ 氣象署 3hr 模組 → 今日降雨機率(PoP)        → docs/data/summary.json
+       ├─ 氣象署 GT .js → 目前溫度                  → docs/data/summary.json
+       ├─ 氣象署 3hr 模組 → 今日最高/最低溫、降雨機率 → docs/data/summary.json
        ├─ 雷達 .js + 下載圖                          → docs/data/radar.png
        ├─ 氣象署警特報 .js → 中壢區生效中的警報      → docs/data/summary.json
        ├─ 水位讀值累加                               → docs/data/water-history.json
        ├─ 台電開放資料 → 目前負載與尖峰備轉容量      → docs/data/summary.json
-       └─ 桃園 POI/Default.aspx → 新街橋水位+即時影像          → docs/data/summary.json
-       └─ 桃園 D3_reservior_mountain.aspx → 新街橋剖面圖資料   → docs/data/summary.json
-       └─ 桃園開放資料 XML → 上述水位來源失效時的備援        → docs/data/summary.json
+       └─ 桃園開放資料 XML → 新街橋水位+剖面圖+即時影像      → docs/data/summary.json
+       └─ 桃園 POI/Default.aspx/D3 頁 → 開放資料失效時的備援   → docs/data/summary.json
   └─ commit docs/data/* 回 repo
 GitHub Pages（main /docs）→ 顯示靜態頁面（讀 ./data/summary.json）
   └─ 水位圖以行內 SVG 重繪剖面圖（海拔高／左右岸／黃紅警戒／目前水位）

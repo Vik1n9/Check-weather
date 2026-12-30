@@ -10,6 +10,7 @@ import {
   parseOpenDataStation,
   buildOpenDataChart,
   parseRainProbability,
+  parseForecastTemps,
   parseRainSlots,
   parseWarnings,
   parseTaipeiTime,
@@ -33,6 +34,11 @@ import {
   SCWEB_HOME_URL,
   SCWEB_DETAIL_BASE,
   NCDR_FEED_URL,
+  CWA_GT_URL,
+  CWA_WARN_CONTENT_URL,
+  CWA_WARN_TOWN_URL,
+  TARGET_STATION_NO,
+  WATER_OPENDATA_URL,
 } from "../scripts/sources.mjs";
 import { activeQuakes, evaluateAlert, evaluatePower, intensityRank, quakeMoreText } from "../docs/alert.js";
 import { collect } from "../scripts/collect.mjs";
@@ -1036,6 +1042,7 @@ test("checkBackups records triedAt and keeps the last success time after failure
 function fakeKv(initial = {}) {
   const kv = {
     store: new Map(Object.entries(initial)),
+    metadata: new Map(),
     puts: [],
     failPutKey: null,
     failGetKey: null,
@@ -1045,13 +1052,14 @@ function fakeKv(initial = {}) {
       if (value == null) return null;
       return type === "json" ? JSON.parse(value) : value;
     },
-    async put(key, value) {
+    async put(key, value, options) {
       kv.puts.push(key);
       if (key === kv.failPutKey) throw new Error(`write ${key} failed`);
       kv.store.set(key, value);
+      kv.metadata.set(key, options?.metadata ?? null);
     },
-    async getWithMetadata(key) {
-      return { value: kv.store.get(key) ?? null, metadata: null };
+    async getWithMetadata(key, type) {
+      return { value: await kv.get(key, type), metadata: kv.metadata.get(key) ?? null };
     },
   };
   return kv;
@@ -1379,4 +1387,103 @@ test("the page asks for the reservoir every six hours, and 15 minutes after a fa
   answer = "all";
   await Promise.all([after(15), after(0)]); // two polls, one request
   assert.equal(calls, 4);
+});
+
+const FORECAST_PAGE = `<th id="PC3_D1" headers="PC3_D">12/30<br>三</th><th id="PC3_D2" headers="PC3_D">12/31<br>四</th>
+<tr><th id="PC3_T">溫度</th>
+<td headers="PC3_T PC3_D1 PC3_D1H23"><span class="tem-C is-active">18</span><span class="tem-F is-hidden">64</span></td>
+<td headers="PC3_T PC3_D2 PC3_D2H00"><span class="tem-C is-active">-1</span><span class="tem-F is-hidden">30</span></td></tr>
+<tr><th id="PC3_AT">體感溫度</th>
+<td headers="PC3_AT PC3_D1 PC3_D1H23"><span class="tem-C is-active">20</span><span class="tem-F is-hidden">68</span></td></tr>
+<tr><td headers="PC3_Po PC3_D1 PC3_D1H23">20%</td></tr>`;
+
+test("parseForecastTemps reads the temperature row only", () => {
+  assert.deepEqual(parseForecastTemps(FORECAST_PAGE), [
+    { date: "12/30", hour: "23:00", temperatureC: 18 },
+    { date: "12/31", hour: "00:00", temperatureC: -1 },
+  ]);
+  assert.deepEqual(parseForecastTemps("<html></html>"), []);
+});
+
+const HOURLY_CRON = "30,32,34 * * * *";
+const OPEN_DATA = `<DATA><STATION_ID>${TARGET_STATION_NO}</STATION_ID><STATION>新街橋</STATION>
+<DATATIME>2026-12-30 22:20:00</DATATIME><WATERHEIGHT_M>0.74</WATERHEIGHT_M></DATA>`;
+
+function mockSources(t, { openData = OPEN_DATA } = {}) {
+  clearFetchCache();
+  t.mock.method(console, "log", () => {});
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(console, "error", () => {});
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const link = String(url);
+    calls.push(link);
+    if (link.endsWith("_3hr_PC.html")) return new Response(FORECAST_PAGE);
+    if (link === CWA_GT_URL)
+      return new Response("var GT_Time = {'C':'12/30 22:00'};\nvar GT = {'M024':{'C_T':'19','RH':'90'}};");
+    if (link === WATER_OPENDATA_URL) return new Response(openData);
+    if (link === CWA_WARN_CONTENT_URL) return new Response("var WarnAll = [];\nvar WarnContent = {};");
+    if (link === CWA_WARN_TOWN_URL) return new Response("var WarnTown = {'6800200':[]};");
+    if (link === POWER_URL) return new Response(POWER_RECORD);
+    return new Response("", { status: 500 });
+  });
+  return calls;
+}
+
+test("the hourly cron asks one group of sources per run and merges the results", async (t) => {
+  const calls = mockSources(t);
+  const wrangler = await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf-8");
+  assert.ok(wrangler.includes(`"${HOURLY_CRON}"`));
+  const env = { DATA: fakeKv({ "water-history.json": "[]" }) };
+  const run = async (minute) => {
+    calls.length = 0;
+    await worker.default.scheduled({ cron: HOURLY_CRON, scheduledTime: Date.parse(`2026-12-30T14:${minute}:42Z`) }, env);
+    return JSON.parse(env.DATA.store.get("summary.json"));
+  };
+
+  let summary = await run(30);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((link) => link.startsWith("https://www.cwa.gov.tw/")));
+  assert.equal(summary.weather.current.temperatureC, "19");
+  assert.equal(summary.warnings, null);
+
+  summary = await run(32);
+  assert.deepEqual(calls, [WATER_OPENDATA_URL]); // winfo is not asked while open data works
+  assert.equal(summary.water.level, "0.74m");
+  assert.equal(summary.weather.current.temperatureC, "19");
+  assert.equal(JSON.parse(env.DATA.store.get("water-history.json")).length, 1);
+
+  summary = await run(34);
+  assert.deepEqual(new Set(calls), new Set([CWA_WARN_CONTENT_URL, CWA_WARN_TOWN_URL, POWER_URL]));
+  assert.deepEqual(summary.warnings.items, []);
+  assert.equal(summary.power.load, 2983);
+  assert.equal(summary.water.level, "0.74m");
+  assert.equal(summary.weather.current.temperatureC, "19");
+  assert.deepEqual(Object.keys(env.DATA.metadata.get("summary.json").steps), ["weather", "water", "warnings"]);
+});
+
+test("a failed source keeps its stored value, and winfo is asked when open data has no level", async (t) => {
+  const calls = mockSources(t, { openData: "<html></html>" });
+  const stored = { weather: { current: { temperatureC: "7" } }, warnings: { items: [], checkedAt: "x" } };
+  const env = { DATA: fakeKv({ "water-history.json": "[]", "summary.json": JSON.stringify(stored) }) };
+  await worker.default.scheduled({ cron: HOURLY_CRON, scheduledTime: Date.parse("2026-12-30T14:32:42Z") }, env);
+  assert.equal(calls.filter((link) => link.includes("winfo.tycg.gov.tw")).length, 3);
+  const summary = JSON.parse(env.DATA.store.get("summary.json"));
+  assert.deepEqual(summary.weather, stored.weather);
+  assert.deepEqual(summary.warnings, stored.warnings);
+});
+
+test("reading the summary runs one overdue step at a time", async (t) => {
+  mockSources(t);
+  const env = { DATA: fakeKv({ "water-history.json": "[]", "summary.json": "{}" }) };
+  const read = async () => {
+    const tasks = [];
+    await worker.default.fetch(new Request("https://example.test/data/summary.json"), env, { waitUntil: (p) => tasks.push(p) });
+    await Promise.all(tasks);
+    return [tasks.length, Object.keys(env.DATA.metadata.get("summary.json")?.steps ?? {})];
+  };
+  assert.deepEqual(await read(), [1, ["weather"]]);
+  assert.deepEqual(await read(), [1, ["weather", "water"]]);
+  assert.deepEqual(await read(), [1, ["weather", "water", "warnings"]]);
+  assert.deepEqual(await read(), [0, ["weather", "water", "warnings"]]);
 });
