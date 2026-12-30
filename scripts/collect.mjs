@@ -106,14 +106,27 @@ async function prefetchWater() {
 }
 
 // ---- All sources ----------------------------------------------------------
+const RESERVOIR_REFRESH_MS = (5 * 60 + 45) * 60_000; // 5 h 45 min; at most once in 6 hours
+
 // `previous` and `history` are the last stored results (or {} and []).
 export async function collect(previous = {}, history = []) {
+  const previousReservoir = previous.reservoir ?? null;
+  const reservoirCheckedAt = Date.parse(previousReservoir?.checkedAt ?? "");
+  const reservoirFresh = Number.isFinite(reservoirCheckedAt)
+    && Date.now() - reservoirCheckedAt < RESERVOIR_REFRESH_MS;
+  const reservoirTask = reservoirFresh
+    ? Promise.resolve(previousReservoir)
+    : getReservoir().then((reservoir) => ({
+      ...reservoir,
+      checkedAt: new Date(Date.now()).toISOString(),
+    }));
+
   const [weatherR, waterR, warningsR, powerR, reservoirR] = await Promise.allSettled([
     prefetchWeather(),
     prefetchWater(),
     getWarnings(),
     getPower(),
-    getReservoir(),
+    reservoirTask,
   ]);
   for (const [name, r] of Object.entries({
     weather: weatherR,

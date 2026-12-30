@@ -9,7 +9,7 @@ const TICK_MS = 15_000;
 const STALE_MS = 3 * 3600_000; // past the red-alert horizon the data cannot be trusted
 const QUAKE_LATE_MS = 30 * 60_000; // several of the 5-minute checks missed
 const POWER_LATE_MS = 1 * 3600_000; // more than five 10-minute updates missed
-const RESERVOIR_LATE_MS = 3 * 3600_000;
+const RESERVOIR_LATE_MS = 12 * 3600_000;
 
 // Fixed-name "latest" files, loaded straight from 氣象署 as plain images so they
 // stay current however old the prefetch is.
@@ -357,14 +357,16 @@ function waterChartSvg(c) {
 }
 
 // ---- Power (台電負載) ------------------------------------------------------
-const fmtNum = (value, digits = 1) => Number(value).toLocaleString("en-US", { maximumFractionDigits: digits });
+const fmtInt = (value) => Math.round(Number(value)).toLocaleString("en-US");
 
-function renderTime(id, iso, now, lateMs) {
+function renderTime(id, iso, now, lateMs, showDate = false) {
   const el = $(id);
   const at = Date.parse(iso);
   const valid = Number.isFinite(at);
   el.classList.toggle("late", valid && now - at > lateMs);
-  el.textContent = valid ? fmtTime.format(at) : "--";
+  el.textContent = valid
+    ? `${showDate ? `${fmtDay.format(at)} ` : ""}${fmtTime.format(at)}`
+    : "--";
 }
 
 function renderPowerAge(power, now) {
@@ -384,8 +386,8 @@ function renderPower(power, now = Date.now()) {
     arc.setAttribute("stroke-dasharray", "0 100");
   }
   text("powerPercent", usage != null ? `${plainNumber(usage, 1)}%` : "--");
-  text("powerLoad", isNum(power?.load) ? `${fmtNum(power.load)} 萬瓩` : "--");
-  text("powerPeak", isNum(power?.peakLoad) ? `${fmtNum(power.peakLoad)} 萬瓩` : "--");
+  text("powerLoad", isNum(power?.load) ? `${fmtInt(power.load)} 萬瓩` : "--");
+  text("powerPeak", isNum(power?.peakLoad) ? `${fmtInt(power.peakLoad)} 萬瓩` : "--");
 
   const state = evaluatePower(power, now).state;
   $("powerDot").dataset.state = state;
@@ -395,7 +397,7 @@ function renderPower(power, now = Date.now()) {
 
 // ---- Reservoir (石門水庫) --------------------------------------------------
 function renderReservoirAge(reservoir, now) {
-  renderTime("reservoirTime", reservoir?.observedAt, now, RESERVOIR_LATE_MS);
+  renderTime("reservoirTime", reservoir?.observedAt, now, RESERVOIR_LATE_MS, true);
 }
 
 function renderReservoir(reservoir, now = Date.now()) {

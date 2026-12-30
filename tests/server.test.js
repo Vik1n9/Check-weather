@@ -18,6 +18,7 @@ import {
   appendWaterHistory,
   POWER_URL,
   RESERVOIR_HOURLY_URL,
+  RESERVOIR_DAILY_URL,
   readScriptVar,
   getQuakes,
   checkBackups,
@@ -37,6 +38,7 @@ import {
   NCDR_FEED_URL,
 } from "../scripts/sources.mjs";
 import { activeQuakes, evaluateAlert, evaluatePower, intensityRank, quakeMoreText } from "../docs/alert.js";
+import { collect } from "../scripts/collect.mjs";
 import * as worker from "../worker/index.js";
 import { tempColor } from "../docs/temp-color.js";
 import { powerColor, reservoirColor } from "../docs/gauge-color.js";
@@ -1332,9 +1334,54 @@ test("worker isolates power and quake failures and keeps the stored power", asyn
   powerFails = false;
   const env2 = { DATA: fakeKv() };
   env2.DATA.failPutKey = "quakes.json";
-  await assert.doesNotReject(worker.default.scheduled(
+  await assert.rejects(worker.default.scheduled(
     { cron: QUAKE_CRON, scheduledTime: Date.parse("2026-12-30T04:05:00Z") },
     env2,
-  ));
+  ), /write quakes\.json failed/);
   assert.ok(env2.DATA.puts.includes("power.json"));
+});
+
+test("collect fetches the reservoir at most once in six hours and keeps checkedAt on failure", async (t) => {
+  clearFetchCache();
+  let now = Date.parse("2026-12-30T02:00:00Z");
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(console, "error", () => {});
+  t.mock.method(console, "warn", () => {});
+  let reservoirCalls = 0;
+  let reservoirFails = false;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const link = String(url);
+    if (link === RESERVOIR_HOURLY_URL) {
+      reservoirCalls += 1;
+      if (reservoirFails) return new Response("", { status: 503 });
+      return new Response(JSON.stringify(RESERVOIR_HOURLY));
+    }
+    if (link === RESERVOIR_DAILY_URL) {
+      if (reservoirFails) return new Response("", { status: 503 });
+      return new Response(JSON.stringify(RESERVOIR_DAILY));
+    }
+    return new Response("", { status: 503 });
+  });
+
+  const first = await collect({}, []);
+  assert.equal(reservoirCalls, 1);
+  assert.equal(first.summary.reservoir.checkedAt, new Date(now).toISOString());
+  assert.equal(first.summary.reservoir.percent, 100);
+  assert.equal(first.summary.power, null);
+
+  now += 60 * 60_000;
+  const second = await collect(first.summary, first.history);
+  assert.equal(reservoirCalls, 1);
+  assert.deepEqual(second.summary.reservoir, first.summary.reservoir);
+
+  now += 5 * 60 * 60_000; // 6 hours after the first fetch
+  const third = await collect(second.summary, second.history);
+  assert.equal(reservoirCalls, 2);
+  assert.equal(third.summary.reservoir.checkedAt, new Date(now).toISOString());
+
+  reservoirFails = true;
+  now += 6 * 60 * 60_000;
+  const failed = await collect(third.summary, third.history);
+  assert.equal(reservoirCalls, 3);
+  assert.deepEqual(failed.summary.reservoir, third.summary.reservoir);
 });

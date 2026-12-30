@@ -81,6 +81,8 @@ export default {
       if (result.status === "rejected")
         console.error(`[${index === 0 ? "quake" : "power"}] ${result.reason?.message}`);
     }
+    // A failed earthquake check must fail the run, after the power task has ended.
+    if (results[0].status === "rejected") throw results[0].reason;
   },
 
   // Only /data/* reaches the Worker (run_worker_first); the rest is static.
