@@ -2,7 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { activeQuakes, evaluateAlert } from "../docs/alert.js";
-import { NOTICE_HOURS, NOTICE_MS, noticeContent, noticeSlot } from "../docs/notice.js";
+import {
+  ALARM_FORGET_MS,
+  ALARM_NOTICE_MS,
+  currentAlarms,
+  NOTICE_HOURS,
+  NOTICE_MS,
+  noticeContent,
+  noticeSlot,
+  trackAlarms,
+} from "../docs/notice.js";
 import { buildData, normalizeSelection } from "../docs/demo/scenarios.js";
 
 const NOW = Date.parse("2026-12-30T03:00:00Z"); // 11:00 Taipei
@@ -164,4 +173,115 @@ test("missing data names each missing source in order", () => {
     label: "資料不足",
     items: ["水位資料不足，地震偵測中斷，無法確認是否正常"],
   });
+});
+
+test("alarm banner timings", () => {
+  assert.equal(ALARM_NOTICE_MS, 10 * 60_000);
+  assert.equal(ALARM_FORGET_MS, 60 * 60_000);
+});
+
+test("currentAlarms maps each alarm source to its key and rank", () => {
+  const alarms = (alert) =>
+    Object.fromEntries(currentAlarms(alert).map(({ key, rank }) => [key, rank]));
+  assert.deepEqual(alarms({
+    warnings: [
+      { code: "W25-3", name: "陸上強風特報", severe: true },
+      { code: "W26-2", name: "豪雨特報", severe: true },
+      { code: "TY_WARN", name: "海上陸上颱風警報", severe: true },
+      { code: "TY_WIND", name: "颱風強風告警", severe: true },
+      { code: "W33", name: "大雷雨即時訊息", severe: true },
+    ],
+  }), { W25: 3, W26: 2, TY_WARN: 2, TY_WIND: 1, W33: 1 });
+  assert.deepEqual(
+    alarms({ warnings: [{ code: "TY_WARN", name: "海上颱風警報", severe: true }] }),
+    { TY_WARN: 1 },
+  );
+  for (const [state, rank] of [["yellow", 1], ["red", 2]]) {
+    assert.deepEqual(alarms({ water: { state } }), { water: rank });
+    assert.deepEqual(alarms({ rainLevel: state }), { rain: rank });
+  }
+  for (const [state, rank] of [["yellow", 1], ["orange", 2], ["red", 3], ["black", 4]]) {
+    assert.deepEqual(alarms({ power: { state } }), { power: rank });
+  }
+});
+
+test("currentAlarms keeps one entry with the higher rank for repeated warnings", () => {
+  assert.deepEqual(currentAlarms({
+    warnings: [
+      { code: "W26-1", name: "大雨特報", severe: false },
+      { code: "W26-2", name: "豪雨特報", severe: true },
+    ],
+  }), [{ key: "W26", rank: 2 }]);
+});
+
+test("currentAlarms ignores fog and an open earthquake", () => {
+  assert.deepEqual(currentAlarms({
+    warnings: [
+      { code: "W28", name: "濃霧特報", severe: false },
+      { name: "地震報告（中壢區 2級）", severe: true },
+    ],
+  }), []);
+});
+
+const alarm = (key, rank) => ({ key, rank });
+
+test("trackAlarms triggers a new alarm and keeps the same alarm quiet", () => {
+  const first = trackAlarms({}, [alarm("W26", 2)], NOW);
+  assert.equal(first.triggered, true);
+  assert.deepEqual(first.seen, { W26: { rank: 2, at: NOW } });
+
+  const same = trackAlarms(first.seen, [alarm("W26", 2)], NOW + 60_000);
+  assert.equal(same.triggered, false);
+  assert.deepEqual(same.seen, { W26: { rank: 2, at: NOW + 60_000 } });
+});
+
+test("trackAlarms triggers on a higher rank but not a lower rank", () => {
+  const base = { W26: { rank: 1, at: NOW } };
+  const higher = trackAlarms(base, [alarm("W26", 2)], NOW + 60_000);
+  assert.equal(higher.triggered, true);
+  assert.deepEqual(higher.seen, { W26: { rank: 2, at: NOW + 60_000 } });
+
+  const lower = trackAlarms(higher.seen, [alarm("W26", 1)], NOW + 120_000);
+  assert.equal(lower.triggered, false);
+  assert.deepEqual(lower.seen, higher.seen);
+});
+
+test("trackAlarms does not trigger when an alarm returns after 59 minutes", () => {
+  const seen = { W26: { rank: 2, at: NOW } };
+  const back = trackAlarms(seen, [alarm("W26", 2)], NOW + 59 * 60_000);
+  assert.equal(back.triggered, false);
+  assert.deepEqual(back.seen, { W26: { rank: 2, at: NOW + 59 * 60_000 } });
+});
+
+test("trackAlarms triggers when an alarm returns after 61 minutes", () => {
+  const seen = { W26: { rank: 2, at: NOW } };
+  const back = trackAlarms(seen, [alarm("W26", 2)], NOW + 61 * 60_000);
+  assert.equal(back.triggered, true);
+  assert.deepEqual(back.seen, { W26: { rank: 2, at: NOW + 61 * 60_000 } });
+});
+
+test("trackAlarms triggers a second alarm while the first continues", () => {
+  const first = trackAlarms({}, [alarm("W26", 2)], NOW);
+  const second = trackAlarms(
+    first.seen,
+    [alarm("W26", 2), alarm("water", 1)],
+    NOW + 60_000,
+  );
+  assert.equal(second.triggered, true);
+  assert.deepEqual(second.seen, {
+    W26: { rank: 2, at: NOW + 60_000 },
+    water: { rank: 1, at: NOW + 60_000 },
+  });
+});
+
+test("trackAlarms does not change its arguments", () => {
+  const seen = { W26: { rank: 1, at: NOW }, water: { rank: 2, at: NOW } };
+  const alarms = [alarm("W26", 2), alarm("rain", 1)];
+  const seenBefore = structuredClone(seen);
+  const alarmsBefore = structuredClone(alarms);
+  const result = trackAlarms(seen, alarms, NOW + 120_000);
+  assert.deepEqual(seen, seenBefore);
+  assert.deepEqual(alarms, alarmsBefore);
+  assert.notEqual(result.seen, seen);
+  assert.notEqual(result.seen.W26, seen.W26);
 });

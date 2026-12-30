@@ -1,5 +1,5 @@
 import { activeQuakes, evaluateAlert, evaluatePower, evaluateWater, isHeavyRain, POWER_NAMES, quakeMoreText, RAIN_THRESHOLD, WATER_NAMES } from "./alert.js";
-import { NOTICE_MS, noticeContent, noticeSlot } from "./notice.js";
+import { ALARM_NOTICE_MS, currentAlarms, NOTICE_MS, noticeContent, noticeSlot, trackAlarms } from "./notice.js";
 import { tempColor } from "./temp-color.js";
 import { powerColor, reservoirColor } from "./gauge-color.js";
 import { refreshReservoir, storedReservoir } from "./reservoir.js";
@@ -128,6 +128,7 @@ function renderAlert(now) {
   $("rain3Tile").classList.toggle("over", alert.rain3h >= RAIN_THRESHOLD);
   $("rain5Tile").classList.toggle("over", alert.rain3h >= RAIN_THRESHOLD);
   $("rain5Tile").classList.toggle("near", alert.rainLevel === "yellow");
+  updateAlarmNotice(now, alert, shown.length > 0);
   renderNotice(now, alert, shown.length > 0);
 }
 
@@ -197,15 +198,37 @@ function renderQuake(shown) {
 
 $("quakeClose").addEventListener("click", closeQuake);
 
-// ---- Scheduled report tape ------------------------------------------------
-// Remembered across reloads, so an update of the page does not reopen a slot
-// the viewer already closed.
+// ---- Report tape ----------------------------------------------------------
+// Scheduled slots and new-alarm banners share this tape. Closed slots and alarm
+// state are remembered across reloads, so an update of the page does not reopen
+// a slot the viewer already closed or retrigger an alarm that is still running.
 const CLOSED_NOTICE_KEY = "closedNotice";
 let closedNotice = null;
 try {
   closedNotice = localStorage.getItem(CLOSED_NOTICE_KEY) || null;
 } catch { /* storage unavailable: remembered until the next reload */ }
+
+const ALARM_NOTICE_KEY = "alarmNotice";
+let alarmNotice = { seen: {}, until: 0 };
+try {
+  const stored = JSON.parse(localStorage.getItem(ALARM_NOTICE_KEY));
+  if (
+    stored && typeof stored === "object" && !Array.isArray(stored)
+    && Number.isFinite(stored.until)
+    && stored.seen && typeof stored.seen === "object" && !Array.isArray(stored.seen)
+    && Object.values(stored.seen).every((entry) =>
+      entry && typeof entry === "object" && Number.isFinite(entry.rank) && Number.isFinite(entry.at))
+  ) alarmNotice = { seen: stored.seen, until: stored.until };
+} catch { /* invalid or unavailable storage: start with no active alarm banner */ }
+
+function saveAlarmNotice() {
+  try {
+    localStorage.setItem(ALARM_NOTICE_KEY, JSON.stringify(alarmNotice));
+  } catch { /* storage unavailable: remembered until the next reload */ }
+}
+
 let shownNoticeId = null;
+let shownAlarmNotice = false;
 let noticeKey = "";
 let demoSlot = null; // DEMO-ONLY
 let demoSeq = 0; // DEMO-ONLY
@@ -236,13 +259,30 @@ function fitNoticeText() {
   for (let h = 80; h >= 24; h -= 2) if (trySize(h, true)) return;
 }
 
+function updateAlarmNotice(now, alert, quakeShown) {
+  if (!loaded || data === null) return;
+  const alarms = currentAlarms(alert);
+  const tracked = trackAlarms(alarmNotice.seen, alarms, now);
+  let until = alarmNotice.until;
+  if (tracked.triggered) until = now + ALARM_NOTICE_MS;
+  if (!alarms.length) until = 0;
+  // The pop-up covers the tape, so the alarm keeps its full time after it closes.
+  if (quakeShown && until > now) until = now + ALARM_NOTICE_MS;
+  alarmNotice = { seen: tracked.seen, until };
+  saveAlarmNotice();
+}
+
 function renderNotice(now, alert, quakeShown) {
   const box = $("notice");
   if (demoSlot && now >= demoSlot.until) demoSlot = null; // DEMO-ONLY
-  const slot = demoSlot || noticeSlot(now); // DEMO-ONLY: only "demoSlot ||"; keep noticeSlot(now)
-  const hide = !slot || closedNotice === slot.id || quakeShown || !loaded;
+  const alarmShown = alarmNotice.until > now;
+  const slot = alarmShown ? null : (demoSlot || noticeSlot(now)); // DEMO-ONLY: only "demoSlot ||"; keep noticeSlot(now)
+  const hide = alarmShown ? quakeShown || !loaded
+    : !slot || closedNotice === slot.id || quakeShown || !loaded;
   if (hide) {
     box.hidden = true;
+    shownNoticeId = null;
+    shownAlarmNotice = false;
     return;
   }
 
@@ -252,12 +292,14 @@ function renderNotice(now, alert, quakeShown) {
     stale: health.old,
     quakeLate: health.quakeLate,
   });
+  const until = alarmShown ? alarmNotice.until : slot.until;
   const wasHidden = box.hidden;
   box.hidden = false;
   box.dataset.tone = content.tone;
-  shownNoticeId = slot.id;
+  shownNoticeId = alarmShown ? null : slot.id;
+  shownAlarmNotice = alarmShown;
   text("noticeLabel", content.label);
-  text("noticeUntil", `${fmtTime.format(slot.until)} 自動關閉`);
+  text("noticeUntil", `${fmtTime.format(until)} 自動關閉`);
 
   const key = `${content.tone}\n${content.label}\n${content.items.join("\n")}`;
   const changed = key !== noticeKey;
@@ -275,11 +317,24 @@ function renderNotice(now, alert, quakeShown) {
 }
 
 function closeNotice() {
-  if (!shownNoticeId) return;
-  closedNotice = shownNoticeId;
-  try {
-    localStorage.setItem(CLOSED_NOTICE_KEY, closedNotice);
-  } catch { /* storage unavailable: remembered until the next reload */ }
+  if (!shownNoticeId && !shownAlarmNotice) return;
+  if (shownAlarmNotice) {
+    alarmNotice = { ...alarmNotice, until: 0 };
+    saveAlarmNotice();
+    // Also close an overlapping scheduled slot so it does not appear right away.
+    const slot = demoSlot || noticeSlot(Date.now()); // DEMO-ONLY: only "demoSlot ||"; keep noticeSlot(now)
+    if (slot) {
+      closedNotice = slot.id;
+      try {
+        localStorage.setItem(CLOSED_NOTICE_KEY, closedNotice);
+      } catch { /* storage unavailable: remembered until the next reload */ }
+    }
+  } else {
+    closedNotice = shownNoticeId;
+    try {
+      localStorage.setItem(CLOSED_NOTICE_KEY, closedNotice);
+    } catch { /* storage unavailable: remembered until the next reload */ }
+  }
   tick();
 }
 
@@ -627,5 +682,11 @@ function showNoticeNow() {
   tick();
 }
 
+// DEMO-ONLY: the test page (demo/) starts each simulated state as a new alarm.
+function forgetAlarms() {
+  alarmNotice = { seen: {}, until: 0 };
+  saveAlarmNotice();
+}
+
 // DEMO-ONLY: the test page (demo/) calls this to show new simulated data immediately.
-export { load, showNoticeNow };
+export { forgetAlarms, load, showNoticeNow };
