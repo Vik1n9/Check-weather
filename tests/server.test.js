@@ -13,7 +13,11 @@ import {
   parseRainSlots,
   parseWarnings,
   parseTaipeiTime,
+  parsePower,
+  parseReservoir,
   appendWaterHistory,
+  POWER_URL,
+  RESERVOIR_HOURLY_URL,
   readScriptVar,
   getQuakes,
   checkBackups,
@@ -32,9 +36,10 @@ import {
   SCWEB_DETAIL_BASE,
   NCDR_FEED_URL,
 } from "../scripts/sources.mjs";
-import { activeQuakes, evaluateAlert, intensityRank, quakeMoreText } from "../docs/alert.js";
+import { activeQuakes, evaluateAlert, evaluatePower, intensityRank, quakeMoreText } from "../docs/alert.js";
 import * as worker from "../worker/index.js";
 import { tempColor } from "../docs/temp-color.js";
+import { powerColor, reservoirColor } from "../docs/gauge-color.js";
 
 test("parseWaterRows extracts stream, station and bank heights from a row", () => {
   const html = `
@@ -1106,4 +1111,230 @@ test("checkQuakes writes each KV key once and isolates backup health failures", 
   readFailKv.failGetKey = "quake-backups.json";
   await assert.doesNotReject(worker.default.scheduled({ cron: QUAKE_CRON }, { DATA: readFailKv }));
   assert.deepEqual(readFailKv.puts, ["quakes.json"]);
+});
+
+// ---- Power and reservoir ---------------------------------------------------
+
+const POWER_RECORD = `{"success":"true","result":{"resource_id":"-"},"records":[{"curr_load":"2983.0","curr_util_rate":"71"},{"fore_maxi_sply_capacity":"3834.5","fore_peak_dema_load":"3190.0","fore_peak_resv_capacity":"644.5","fore_peak_resv_rate":"20.20","fore_peak_resv_indicator":"G","fore_peak_hour_range":"13:00-16:00","publish_time":"115.12.30(三)12:00"},{"yday_date":"115.12.29"},{"real_hr_maxi_sply_capacity":"4147.7","real_hr_peak_time":"2026.12.30 06:26"}]}`;
+
+const RESERVOIR_HOURLY = [
+  { reservoiridentifier: "10201", observationtime: "2026-12-30T10:00:00", waterlevel: "244.90", effectivewaterstoragecapacity: "20500.00" },
+  { reservoiridentifier: "10201", observationtime: "2026-12-30T11:00:00", waterlevel: "245.01", effectivewaterstoragecapacity: "20534.69" },
+  { reservoiridentifier: "10201", observationtime: "2026-12-30T00:00:00", waterlevel: "244.98", effectivewaterstoragecapacity: "20490.00" },
+  { reservoiridentifier: "10202", observationtime: "2026-12-30T12:00:00", waterlevel: "300.00", effectivewaterstoragecapacity: "99999.00" },
+  { reservoiridentifier: "10201", observationtime: "2026-12-30T12:00:00", waterlevel: "246.00", effectivewaterstoragecapacity: "" },
+];
+const RESERVOIR_DAILY = [
+  { reservoiridentifier: "10201", reservoirname: "石門水庫", capacity: "20526.0", nwlmax: "245.0" },
+];
+
+test("parsePower reads each field by name and parses the ROC publish time", () => {
+  const expected = {
+    load: 2983,
+    usagePercent: 71,
+    peakLoad: 3190,
+    reserve: 644.5,
+    reservePercent: 20.2,
+    publishedAt: "2026-12-30T04:00:00.000Z",
+    source: POWER_URL,
+  };
+  assert.deepEqual(parsePower(JSON.parse(POWER_RECORD)), expected);
+  const reordered = JSON.parse(POWER_RECORD);
+  reordered.records.reverse();
+  assert.deepEqual(parsePower(reordered), expected);
+});
+
+test("parsePower treats blank and dash as missing and rejects missing required fields", () => {
+  const json = JSON.parse(POWER_RECORD);
+  json.records[1] = {
+    ...json.records[1],
+    fore_peak_dema_load: "-",
+    fore_peak_resv_capacity: "",
+    fore_peak_resv_rate: "-",
+  };
+  const parsed = parsePower(json);
+  assert.equal(parsed.peakLoad, null);
+  assert.equal(parsed.reserve, null);
+  assert.equal(parsed.reservePercent, null);
+
+  for (const [field, value] of [["curr_load", "-"], ["curr_util_rate", ""], ["publish_time", "-"]]) {
+    const copy = JSON.parse(POWER_RECORD);
+    const target = field === "publish_time" ? copy.records[1] : copy.records[0];
+    target[field] = value;
+    assert.throws(() => parsePower(copy));
+  }
+});
+
+test("parseReservoir picks the newest complete record for 10201 and computes today's change", () => {
+  assert.deepEqual(parseReservoir(RESERVOIR_HOURLY, RESERVOIR_DAILY), {
+    name: "石門水庫",
+    levelM: 245.01,
+    fullLevelM: 245.0,
+    storage: 20534.69,
+    capacity: 20526.0,
+    percent: 100,
+    changeTodayM: 0.03,
+    observedAt: "2026-12-30T03:00:00.000Z",
+    source: RESERVOIR_HOURLY_URL,
+  });
+
+  const noMidnight = RESERVOIR_HOURLY.filter((row) => !row.observationtime.endsWith("T00:00:00"));
+  assert.equal(parseReservoir(noMidnight, RESERVOIR_DAILY).changeTodayM, null);
+  assert.throws(() => parseReservoir([], RESERVOIR_DAILY));
+});
+
+test("parseReservoir falls back to the recorded daily constants and rounds percent", () => {
+  const hourly = [
+    { reservoiridentifier: "10201", observationtime: "2026-12-30T00:00:00", waterlevel: "244.00", effectivewaterstoragecapacity: "10200.00" },
+    { reservoiridentifier: "10201", observationtime: "2026-12-30T01:00:00", waterlevel: "244.10", effectivewaterstoragecapacity: "10263.00" },
+  ];
+  const parsed = parseReservoir(hourly, null);
+  assert.equal(parsed.name, "石門水庫");
+  assert.equal(parsed.capacity, 20526.0);
+  assert.equal(parsed.fullLevelM, 245.0);
+  assert.equal(parsed.percent, 50);
+  assert.equal(parsed.changeTodayM, 0.1);
+});
+
+test("evaluatePower uses the official thresholds, worst rule and staleness", () => {
+  const now = Date.parse("2026-12-30T05:00:00Z");
+  const at = new Date(now - 60_000).toISOString();
+  const power = (reserve, reservePercent, extra = {}) => ({ reserve, reservePercent, publishedAt: at, ...extra });
+
+  assert.equal(evaluatePower(power(500, 10), now).state, "normal");
+  assert.equal(evaluatePower(power(500, 9.99), now).state, "yellow");
+  assert.equal(evaluatePower(power(500, 6), now).state, "orange");
+  assert.equal(evaluatePower(power(500, 5.99), now).state, "orange");
+  assert.equal(evaluatePower(power(90, 20), now).state, "red");
+  assert.equal(evaluatePower(power(50, 20), now).state, "black");
+  assert.equal(evaluatePower(power(90.01, 9), now).state, "yellow");
+  assert.equal(evaluatePower(power(50.01, 20), now).state, "red");
+  assert.equal(evaluatePower(power(null, 12), now).state, "normal");
+  assert.equal(evaluatePower(power(80, null), now).state, "red");
+  assert.deepEqual(evaluatePower(null, now), { state: "unknown", reserve: null, reservePercent: null });
+  assert.equal(evaluatePower(power(null, null), now).state, "unknown");
+
+  const fresh = evaluatePower(power(500, 20, { publishedAt: new Date(now - 3 * 3600_000).toISOString() }), now);
+  assert.equal(fresh.state, "normal");
+  assert.equal(fresh.reserve, 500);
+  assert.equal(fresh.reservePercent, 20);
+  assert.equal(evaluatePower(power(500, 20, { publishedAt: new Date(now - 3 * 3600_000 - 1).toISOString() }), now).state, "unknown");
+});
+
+test("evaluateAlert maps each power state to the dashboard level", () => {
+  const now = Date.parse("2026-12-30T05:00:00Z");
+  const at = new Date(now - 60_000).toISOString();
+  const slots = [{ start: new Date(now - 3600_000).toISOString(), end: new Date(now + 6 * 3600_000).toISOString(), pop: 10 }];
+  const run = (power, extra = {}) => evaluateAlert({
+    weather: { rainSlots: slots },
+    warnings: { items: [] },
+    power,
+    ...extra,
+  }, now);
+  const power = (reserve, reservePercent, extra = {}) => ({ reserve, reservePercent, publishedAt: at, ...extra });
+
+  assert.equal(run(power(500, 20)).level, "normal");
+  assert.equal(run(power(500, 8)).level, "yellow");
+  assert.equal(run(power(500, 5)).level, "yellow");
+  assert.equal(run(power(80, 20)).level, "red");
+  assert.equal(run(power(40, 20)).level, "red");
+  assert.equal(run(null).level, "normal");
+  assert.equal(run(null).power.state, "unknown");
+  assert.equal(run(power(500, 8, { publishedAt: new Date(now - 4 * 3600_000).toISOString() })).level, "normal");
+
+  const severe = { name: "豪雨特報", severe: true, validTo: new Date(now + 3600_000).toISOString() };
+  assert.equal(run(power(40, 20), { warnings: { items: [severe] } }).level, "severe");
+  assert.equal(run(power(40, 20), { reservoir: { percent: 1 } }).level, "red");
+  assert.equal(run(power(500, 20), { reservoir: { percent: 1 } }).level, "normal");
+});
+
+test("powerColor and reservoirColor interpolate in OKLCH and clamp at both ends", () => {
+  const red = "oklch(0.55 0.21 28)";
+  const yellow = "oklch(0.74 0.155 82)";
+  const green = "oklch(0.56 0.135 152)";
+  assert.equal(powerColor(80), green);
+  assert.equal(powerColor(0), green);
+  assert.equal(powerColor(91), yellow);
+  assert.equal(powerColor(95), red);
+  assert.equal(powerColor(120), red);
+  assert.equal(reservoirColor(0), red);
+  assert.equal(reservoirColor(50), yellow);
+  assert.equal(reservoirColor(100), green);
+  assert.equal(reservoirColor(150), green);
+  assert.notEqual(powerColor(85.5), green);
+  assert.notEqual(reservoirColor(25), red);
+});
+
+test("worker refreshes power at UTC minute 5 and not at minute 10", async (t) => {
+  clearFetchCache();
+  t.mock.method(Date, "now", () => QUAKE_NOW);
+  t.mock.method(console, "error", () => {});
+  t.mock.method(console, "warn", () => {});
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const link = String(url);
+    calls.push(link);
+    if (link === POWER_URL) return new Response(POWER_RECORD);
+    if (link === CWA_QUAKE_LIST_URL) return new Response(`<a href="${QUAKE_083}">`);
+    if (link.endsWith(QUAKE_083)) return new Response(quakePage([["中壢", "2級"]]));
+    if (link === SCWEB_HOME_URL) return new Response(scwebList([SCWEB_083_ID]));
+    if (link === NCDR_FEED_URL) return new Response(`<feed xmlns="http://www.w3.org/2005/Atom"></feed>`);
+    return new Response("", { status: 500 });
+  });
+
+  const env = { DATA: fakeKv() };
+  await worker.default.scheduled({ cron: QUAKE_CRON, scheduledTime: Date.parse("2026-12-30T04:05:00Z") }, env);
+  assert.ok(env.DATA.puts.includes("quakes.json"));
+  assert.ok(env.DATA.puts.includes("power.json"));
+  assert.ok(calls.includes(POWER_URL));
+  assert.equal(JSON.parse(env.DATA.store.get("power.json")).load, 2983);
+
+  const response = await worker.default.fetch(new Request("https://example.test/data/power.json"), env, {});
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.equal((await response.json()).usagePercent, 71);
+
+  calls.length = 0;
+  const env2 = { DATA: fakeKv() };
+  clearFetchCache();
+  await worker.default.scheduled({ cron: QUAKE_CRON, scheduledTime: Date.parse("2026-12-30T04:10:00Z") }, env2);
+  assert.ok(env2.DATA.puts.includes("quakes.json"));
+  assert.ok(!env2.DATA.puts.includes("power.json"));
+  assert.ok(!calls.includes(POWER_URL));
+
+  const missing = await worker.default.fetch(new Request("https://example.test/data/power.json"), { DATA: fakeKv() }, {});
+  assert.equal(missing.status, 404);
+});
+
+test("worker isolates power and quake failures and keeps the stored power", async (t) => {
+  clearFetchCache();
+  t.mock.method(Date, "now", () => QUAKE_NOW);
+  t.mock.method(console, "error", () => {});
+  t.mock.method(console, "warn", () => {});
+  let powerFails = true;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const link = String(url);
+    if (link === POWER_URL) return powerFails ? new Response("", { status: 503 }) : new Response(POWER_RECORD);
+    if (link === CWA_QUAKE_LIST_URL) return new Response(`<a href="${QUAKE_083}">`);
+    if (link.endsWith(QUAKE_083)) return new Response(quakePage([["中壢", "2級"]]));
+    if (link === SCWEB_HOME_URL) return new Response(scwebList([SCWEB_083_ID]));
+    if (link === NCDR_FEED_URL) return new Response(`<feed xmlns="http://www.w3.org/2005/Atom"></feed>`);
+    return new Response("", { status: 500 });
+  });
+
+  const storedPower = JSON.stringify({ load: 1, usagePercent: 2, publishedAt: "2026-12-30T00:00:00.000Z" });
+  const env = { DATA: fakeKv({ "power.json": storedPower }) };
+  await worker.default.scheduled({ cron: QUAKE_CRON, scheduledTime: Date.parse("2026-12-30T04:05:00Z") }, env);
+  assert.ok(env.DATA.puts.includes("quakes.json"));
+  assert.equal(env.DATA.store.get("power.json"), storedPower);
+
+  clearFetchCache();
+  powerFails = false;
+  const env2 = { DATA: fakeKv() };
+  env2.DATA.failPutKey = "quakes.json";
+  await assert.doesNotReject(worker.default.scheduled(
+    { cron: QUAKE_CRON, scheduledTime: Date.parse("2026-12-30T04:05:00Z") },
+    env2,
+  ));
+  assert.ok(env2.DATA.puts.includes("power.json"));
 });

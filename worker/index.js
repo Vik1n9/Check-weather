@@ -3,7 +3,7 @@
 // from there. A second trigger looks for earthquakes every few minutes, as an hour
 // would be too late for those. See wrangler.jsonc and the README for deployment.
 import { collect } from "../scripts/collect.mjs";
-import { checkBackups, getCameraSnapshot, getQuakes, QUAKE_CRON } from "../scripts/sources.mjs";
+import { checkBackups, getCameraSnapshot, getPower, getQuakes, QUAKE_CRON } from "../scripts/sources.mjs";
 
 // Data older than this means a cron run was missed (or none has happened yet).
 const OVERDUE_MS = 90 * 60_000;
@@ -11,6 +11,7 @@ const OVERDUE_MS = 90 * 60_000;
 const CAMERA = "camera.jpg";
 const QUAKES = "quakes.json";
 const QUAKE_BACKUPS = "quake-backups.json";
+const POWER = "power.json";
 
 // Stores one still of the station camera per run. Returns its time, or null when
 // the camera was out of reach; the page then loads the camera directly instead.
@@ -56,9 +57,30 @@ async function checkQuakes(env) {
   }
 }
 
+// Every 10 minutes inside the 5-minute quake run. A failure keeps the stored value.
+async function refreshPower(env) {
+  try {
+    const power = await getPower();
+    await env.DATA.put(POWER, JSON.stringify(power));
+  } catch (error) {
+    console.warn(`[power] ${error.message}`);
+  }
+}
+
 export default {
   async scheduled(controller, env) {
-    await (controller.cron === QUAKE_CRON ? checkQuakes(env) : refresh(env));
+    if (controller.cron !== QUAKE_CRON) {
+      await refresh(env);
+      return;
+    }
+    const minute = new Date(controller.scheduledTime).getUTCMinutes();
+    const tasks = [checkQuakes(env)];
+    if (minute % 10 === 5) tasks.push(refreshPower(env));
+    const results = await Promise.allSettled(tasks);
+    for (const [index, result] of results.entries()) {
+      if (result.status === "rejected")
+        console.error(`[${index === 0 ? "quake" : "power"}] ${result.reason?.message}`);
+    }
   },
 
   // Only /data/* reaches the Worker (run_worker_first); the rest is static.
@@ -71,7 +93,7 @@ export default {
         headers: { "Content-Type": metadata?.type ?? "image/jpeg", "Cache-Control": "no-store" },
       });
     }
-    if (file !== "summary.json" && file !== "water-history.json" && file !== QUAKES && file !== QUAKE_BACKUPS) {
+    if (file !== "summary.json" && file !== "water-history.json" && file !== QUAKES && file !== QUAKE_BACKUPS && file !== POWER) {
       // Notably radar.png: the committed copy is old and must not pass for current.
       return new Response("Not found", { status: 404 });
     }
@@ -79,7 +101,8 @@ export default {
     if (file === "summary.json" && !(Date.now() - metadata?.at < OVERDUE_MS)) {
       ctx.waitUntil(refresh(env));
     }
-    if (value == null && (file === QUAKES || file === QUAKE_BACKUPS)) return new Response("Not found", { status: 404 });
+    if (value == null && (file === QUAKES || file === QUAKE_BACKUPS || file === POWER))
+      return new Response("Not found", { status: 404 });
     if (value == null) return env.ASSETS.fetch(request);
     return new Response(value, {
       headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },

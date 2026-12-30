@@ -10,7 +10,7 @@ let simulated = null;
 const DATA_KEYS = {
   "summary.json": "summary",
   "quakes.json": "quakes",
-  "water-history.json": "history",
+  "power.json": "power",
 };
 
 function refresh(now = Date.now()) {
@@ -129,7 +129,7 @@ function updateResult(now = Date.now()) {
   const data = refresh(now);
   const quakes = activeQuakes(data.quakes, closedQuakeIds(), now);
   const alert = evaluateAlert(data.summary, now, quakes);
-  result.textContent = `判定：底色 ${alert.level}｜降雨 ${alert.rainLevel}｜水位 ${alert.water.state}｜地震 ${quakes.length} 起`;
+  result.textContent = `判定：底色 ${alert.level}｜降雨 ${alert.rainLevel}｜水位 ${alert.water.state}｜電力 ${alert.power.state}｜地震 ${quakes.length} 起`;
 }
 
 async function apply() {

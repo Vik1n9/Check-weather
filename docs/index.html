@@ -9,81 +9,137 @@
   </head>
   <body data-level="unknown">
     <main class="stage">
-      <header class="topbar">
-        <div class="brand">
-          <h1>農工中心氣象與水位</h1>
+      <div class="left">
+        <header class="topbar">
+          <div class="top-row">
+            <div class="brand">
+              <h1>農工中心氣象與水位</h1>
           <a class="demo-link" href="./demo/">測試</a><!-- DEMO-ONLY -->
-          <p id="status">載入中…</p>
-        </div>
-        <div class="alert" id="alert" role="status">
-          <svg class="alert-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 3 22.5 21h-21L12 3Z" /><path d="M12 10v5M12 17.6v.4" />
-          </svg>
-          <div>
-            <strong id="alertTitle">--</strong>
-            <span id="alertDetail"></span>
+              <p id="status">載入中…</p>
+            </div>
+            <div class="clock"><strong id="clockTime">--:--</strong><span id="clockDate">--</span></div>
           </div>
-        </div>
-        <div class="clock"><strong id="clockTime">--:--</strong><span id="clockDate">--</span></div>
-      </header>
-
-      <section class="card weather">
-        <div class="card-head">
-          <h2>農工中心氣象</h2>
-          <span id="weatherObserved">--</span>
-        </div>
-        <div class="temps">
-          <div><span>今日最低</span><strong id="todayLow">--</strong></div>
-          <div><span>今日最高</span><strong id="todayHigh">--</strong></div>
-          <div><span>目前溫度</span><strong id="currentTemp">--</strong></div>
-        </div>
-        <dl class="tiles">
-          <div id="rain3Tile"><dt>3 小時內降雨</dt><dd id="rain3h">--</dd></div>
-          <div id="rain5Tile"><dt>5 小時內降雨</dt><dd id="rain5h">--</dd></div>
-          <div><dt>今日降雨機率</dt><dd id="todayPop">--</dd></div>
-          <div><dt>時雨量</dt><dd id="currentRain">--</dd></div>
-          <div><dt>體感</dt><dd id="currentAt">--</dd></div>
-          <div><dt>濕度</dt><dd id="currentRh">--</dd></div>
-        </dl>
-      </section>
-
-      <section class="card imagery">
-        <figure>
-          <figcaption>衛星雲圖</figcaption>
-          <div class="shot"><img id="satelliteImage" alt="臺灣區域紅外線衛星雲圖"></div>
-        </figure>
-        <figure>
-          <figcaption>雷達回波</figcaption>
-          <div class="shot"><img id="radarImage" alt="臺灣鄰近區域雷達回波圖"></div>
-        </figure>
-      </section>
-
-      <section class="card water">
-        <div class="card-head">
-          <h2>新街溪水位<small id="waterStation">新街橋</small></h2>
-          <span id="waterObserved">--</span>
-        </div>
-        <div class="water-body">
-          <div class="water-side">
-            <strong class="level"><span id="waterLevel">--</span><small>m</small></strong>
-            <span class="badge" id="waterBadge" data-state="unknown">--</span>
-            <p id="waterMargin"></p>
-            <div class="shot camera">
-              <img id="waterShot" alt="新街橋測站影像">
-              <span id="waterShotFallback" hidden>測站影像暫時無法載入</span>
-              <small id="waterShotTime"></small>
+          <div class="alert" id="alert" role="status">
+            <svg class="alert-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3 22.5 21h-21L12 3Z" /><path d="M12 10v5M12 17.6v.4" />
+            </svg>
+            <div>
+              <strong id="alertTitle">--</strong>
+              <span id="alertDetail"></span>
             </div>
           </div>
-          <div id="waterChart" class="water-chart"></div>
-        </div>
-      </section>
+        </header>
 
-      <section class="card trend">
-        <div class="card-head">
-          <h2>累積水位圖<small id="trendRange">--</small></h2>
-          <span id="trendStats">--</span>
-        </div>
-        <div id="trendChart" class="trend-chart"></div>
+        <section class="card weather">
+          <div class="card-head">
+            <h2>農工中心氣象</h2>
+            <span id="weatherObserved">--</span>
+          </div>
+          <div class="weather-body">
+            <div class="temps">
+              <div><span>今日最低</span><strong id="todayLow">--</strong></div>
+              <div><span>今日最高</span><strong id="todayHigh">--</strong></div>
+              <div><span>目前溫度</span><strong id="currentTemp">--</strong></div>
+            </div>
+            <dl class="tiles">
+              <div id="rain3Tile"><dt>3 小時內降雨</dt><dd id="rain3h">--</dd></div>
+              <div id="rain5Tile"><dt>5 小時內降雨</dt><dd id="rain5h">--</dd></div>
+              <div><dt>今日降雨機率</dt><dd id="todayPop">--</dd></div>
+              <div><dt>時雨量</dt><dd id="currentRain">--</dd></div>
+              <div><dt>體感</dt><dd id="currentAt">--</dd></div>
+              <div><dt>濕度</dt><dd id="currentRh">--</dd></div>
+            </dl>
+          </div>
+        </section>
+
+        <section class="card water">
+          <div class="card-head">
+            <h2>新街溪水位<small id="waterStation">新街橋</small></h2>
+            <span id="waterObserved">--</span>
+          </div>
+          <div class="water-body">
+            <div class="water-side">
+              <strong class="level"><span id="waterLevel">--</span><small>m</small></strong>
+              <span class="badge" id="waterBadge" data-state="unknown">--</span>
+              <p id="waterMargin"></p>
+              <div class="shot camera">
+                <img id="waterShot" alt="新街橋測站影像">
+                <span id="waterShotFallback" hidden>測站影像暫時無法載入</span>
+                <small id="waterShotTime"></small>
+              </div>
+            </div>
+            <div id="waterChart" class="water-chart"></div>
+          </div>
+        </section>
+
+        <section class="card power">
+          <div class="card-head">
+            <h2>台電負載</h2>
+            <span id="powerTime">--</span>
+          </div>
+          <div class="power-body">
+            <div class="gauge-wrap">
+              <svg id="powerGauge" class="gauge" viewBox="0 0 200 112" role="img" aria-label="台電負載使用率">
+                <path class="gauge-track" d="M 20 100 A 80 80 0 0 1 180 100" pathLength="100" />
+                <path id="powerArc" class="gauge-arc" d="M 20 100 A 80 80 0 0 1 180 100" pathLength="100" stroke-dasharray="0 100" />
+              </svg>
+              <div class="gauge-text"><strong id="powerPercent">--</strong><span>使用率</span></div>
+            </div>
+            <p class="power-load" id="powerLoad">--</p>
+            <p class="power-peak">預估尖峰 <span id="powerPeak">--</span></p>
+            <p class="power-light"><span class="dot" id="powerDot" data-state="unknown"></span><span id="powerState">--</span></p>
+          </div>
+        </section>
+
+        <section class="card imagery">
+          <figure>
+            <figcaption>衛星雲圖</figcaption>
+            <div class="shot"><img id="satelliteImage" alt="臺灣區域紅外線衛星雲圖"></div>
+          </figure>
+          <figure>
+            <figcaption>雷達回波</figcaption>
+            <div class="shot"><img id="radarImage" alt="臺灣鄰近區域雷達回波圖"></div>
+          </figure>
+        </section>
+
+        <section class="card reservoir">
+          <div class="card-head">
+            <h2>石門水庫</h2>
+            <span id="reservoirTime">--</span>
+          </div>
+          <div class="reservoir-body">
+            <svg id="reservoirSvg" class="reservoir-svg" viewBox="0 0 280 150" role="img" aria-label="石門水庫蓄水示意">
+              <rect class="reservoir-dam" x="6" y="16" width="36" height="124" rx="3" />
+              <rect id="reservoirWater" class="reservoir-water" x="42" y="140" width="232" height="0" />
+              <line id="reservoirFullLine" class="reservoir-full" x1="42" x2="274" y1="28" y2="28" />
+              <text id="reservoirFullLabel" class="reservoir-full-label" x="274" y="22" text-anchor="end">滿水位 -- m</text>
+              <text id="reservoirPercent" class="reservoir-percent" x="158" y="96" text-anchor="middle">--</text>
+              <text class="reservoir-percent-label" x="158" y="114" text-anchor="middle">蓄水率（非水情燈號）</text>
+            </svg>
+            <strong class="reservoir-level" id="reservoirLevel">--</strong>
+            <p class="reservoir-storage">有效蓄水 <span id="reservoirStorage">--</span></p>
+            <p class="reservoir-change">今日 <span id="reservoirChange">--</span></p>
+          </div>
+        </section>
+      </div>
+
+      <section class="feeds" aria-label="路口監控">
+        <figure class="feed">
+          <video id="south" muted autoplay playsinline></video>
+          <figcaption class="feed-label">
+            <span class="feed-name">南側路口</span>
+            <span class="feed-note">內定七街，往北拍</span>
+            <span class="feed-state" id="southState" data-state="loading">連線中…</span>
+          </figcaption>
+        </figure>
+        <figure class="feed">
+          <video id="north" muted autoplay playsinline></video>
+          <figcaption class="feed-label">
+            <span class="feed-name">北側路口</span>
+            <span class="feed-note">往南拍</span>
+            <span class="feed-state" id="northState" data-state="loading">連線中…</span>
+          </figcaption>
+        </figure>
       </section>
 
       <section class="quake" id="quake" role="alertdialog" aria-labelledby="quakeTitle" hidden>
@@ -119,5 +175,6 @@
       }, 30_000);
     </script>
     <script src="./app.js" type="module"></script>
+    <script src="./cameras.js" type="module"></script>
   </body>
 </html>

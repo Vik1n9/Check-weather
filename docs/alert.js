@@ -25,6 +25,33 @@ export function maxRainWithin(slots, hours, now) {
 }
 
 const WATER_STALE_MS = 3 * HOUR;
+const POWER_STALE_MS = 3 * HOUR;
+
+const finite = (value) => {
+  if (value == null || value === "" || value === "-") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+};
+
+// 台電供電燈號: 綠 (normal) at 10% and above, 黃 6–10%, 橘 6% and below,
+// 紅 at reserve capacity 90 萬瓩 and below, 黑 at 50 萬瓩 and below.
+// The most serious rule wins; the official indicator letter is not used.
+export function evaluatePower(power, now = Date.now()) {
+  const reserve = finite(power?.reserve);
+  const reservePercent = finite(power?.reservePercent);
+  const publishedAt = Date.parse(power?.publishedAt);
+  const unknown = { state: "unknown", reserve, reservePercent };
+  if (!power || (reserve == null && reservePercent == null)) return unknown;
+  if (!Number.isFinite(publishedAt) || now - publishedAt > POWER_STALE_MS) return unknown;
+
+  const state =
+    reserve != null && reserve <= 50 ? "black"
+    : reserve != null && reserve <= 90 ? "red"
+    : reservePercent != null && reservePercent <= 6 ? "orange"
+    : reservePercent != null && reservePercent < 10 ? "yellow"
+    : "normal";
+  return { state, reserve, reservePercent };
+}
 
 // The stream against its official 警戒 levels: red, yellow, normal or unknown.
 // An old high reading keeps alerting (a gauge can fail in the flood it measures),
@@ -98,7 +125,12 @@ export function evaluateAlert(data, now = Date.now(), quakes = []) {
     : "unknown";
 
   const water = evaluateWater(data?.water, now);
-  const either = (level) => rainLevel === level || water.state === level;
+  const power = evaluatePower(data?.power, now);
+  const powerLevel =
+    power.state === "red" || power.state === "black" ? "red"
+    : power.state === "yellow" || power.state === "orange" ? "yellow"
+    : null;
+  const either = (level) => rainLevel === level || water.state === level || powerLevel === level;
 
   return {
     level:
@@ -108,6 +140,7 @@ export function evaluateAlert(data, now = Date.now(), quakes = []) {
       : rainLevel,
     rainLevel,
     water,
+    power,
     warnings,
     rain3h: red.max,
     rain5h: yellow.max,

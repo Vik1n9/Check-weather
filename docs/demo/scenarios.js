@@ -4,7 +4,6 @@
 import { intensityRank } from "../alert.js";
 
 const HOUR = 3600_000;
-const DAY = 24 * HOUR;
 const QUAKE_IMAGE = "https://www.cwa.gov.tw/Data/earthquake/img/EC1221172341083_H.png";
 const RIVER_URL = "https://winfo.tycg.gov.tw/tysafep/Default.aspx";
 
@@ -27,6 +26,28 @@ export const CATEGORIES = [
       { value: "yellow", label: "黃色警戒" },
       { value: "red", label: "紅色警戒" },
       { value: "stale", label: "讀值過舊" },
+      { value: "missing", label: "無資料" },
+    ],
+  },
+  {
+    key: "power",
+    label: "電力",
+    options: [
+      { value: "normal", label: "正常" },
+      { value: "yellow", label: "黃燈" },
+      { value: "orange", label: "橘燈" },
+      { value: "red", label: "紅燈" },
+      { value: "black", label: "黑燈" },
+      { value: "stale", label: "資料過舊" },
+    ],
+  },
+  {
+    key: "reservoir",
+    label: "石門水庫",
+    options: [
+      { value: "full", label: "滿水位" },
+      { value: "half", label: "50%" },
+      { value: "low", label: "10%" },
       { value: "missing", label: "無資料" },
     ],
   },
@@ -155,20 +176,45 @@ function waterData(water, nowMs) {
   };
 }
 
-function buildHistory(nowMs, level) {
-  const BASE_LEVEL = 0.8;
-  const RISE_HOURS = 12;
-  const count = 7 * 24 + 1;
-  const riseStart = count - 1 - RISE_HOURS;
-  const points = [];
-  for (let i = 0; i < count; i++) {
-    const at = nowMs - 7 * DAY + i * HOUR;
-    // Stay at the base level, then rise to the current level in the last 12 hours.
-    const progress = i <= riseStart ? 0 : (i - riseStart) / RISE_HOURS;
-    const value = i === count - 1 ? level : Number((BASE_LEVEL + (level - BASE_LEVEL) * progress).toFixed(2));
-    points.push([new Date(at).toISOString(), value]);
-  }
-  return points;
+function powerData(power, nowMs) {
+  const publishedMs = power === "stale" ? nowMs - 4 * HOUR : nowMs;
+  const base = {
+    load: 2983,
+    usagePercent: 71,
+    peakLoad: 3190,
+    reserve: 644.5,
+    reservePercent: 20.2,
+    publishedAt: new Date(publishedMs).toISOString(),
+    source: "https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json",
+  };
+  const values = {
+    yellow: { usagePercent: 84, reserve: 280, reservePercent: 8.2 },
+    orange: { usagePercent: 90, reserve: 200, reservePercent: 5.8 },
+    red: { usagePercent: 93, reserve: 85, reservePercent: 2.5 },
+    black: { usagePercent: 96, reserve: 45, reservePercent: 1.4 },
+  };
+  return { ...base, ...(values[power] || {}) };
+}
+
+function reservoirData(reservoir, nowMs) {
+  if (reservoir === "missing") return null;
+  const values = {
+    full: { percent: 100, levelM: 245.01, storage: 20534.69, changeTodayM: 0.03 },
+    half: { percent: 50, levelM: 240.0, storage: 10263.0, changeTodayM: -0.04 },
+    low: { percent: 10, levelM: 225.0, storage: 2052.6, changeTodayM: -0.12 },
+  };
+  const value = values[reservoir] || values.full;
+  return {
+    name: "石門水庫",
+    levelM: value.levelM,
+    fullLevelM: 245.0,
+    storage: value.storage,
+    capacity: 20526.0,
+    percent: value.percent,
+    changeTodayM: value.changeTodayM,
+    observedAt: new Date(nowMs).toISOString(),
+    source: "https://opendata.wra.gov.tw/api/v2/2be9044c-6e44-4856-aad5-dd108c2e6679?sort=_importdate%20asc&format=JSON",
+  };
 }
 
 function quakeItem({ originMs, untilMs, title, intensity, countyIntensity, magnitude, depthKm, location }) {
@@ -266,7 +312,8 @@ export function buildData(selection, now, quakeAt = now) {
   const generatedAt = new Date(stale ? nowMs - 4 * HOUR : nowMs).toISOString();
   const warningsCheckedAt = new Date(stale ? nowMs - 4 * HOUR : nowMs).toISOString();
   const quakesCheckedAt = new Date(chosen.system === "quakeLate" ? nowMs - HOUR : nowMs).toISOString();
-  const historyLevel = water.found ? parseFloat(water.level) : 0.8;
+  const power = powerData(chosen.power, nowMs);
+  const reservoir = reservoirData(chosen.reservoir, nowMs);
 
   return {
     summary: {
@@ -295,10 +342,12 @@ export function buildData(selection, now, quakeAt = now) {
         checkedAt: warningsCheckedAt,
         source: "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js",
       },
+      power,
+      reservoir,
       generatedAt,
       generatedAtTaipei: taipeiStamp(nowMs).slice(0, 16).replaceAll("-", "/"),
     },
     quakes: { items: quakes, checkedAt: quakesCheckedAt },
-    history: buildHistory(nowMs, historyLevel),
+    power,
   };
 }

@@ -1,5 +1,6 @@
-import { activeQuakes, evaluateAlert, evaluateWater, isHeavyRain, quakeMoreText, RAIN_THRESHOLD } from "./alert.js";
+import { activeQuakes, evaluateAlert, evaluatePower, evaluateWater, isHeavyRain, quakeMoreText, RAIN_THRESHOLD } from "./alert.js";
 import { tempColor } from "./temp-color.js";
+import { powerColor, reservoirColor } from "./gauge-color.js";
 
 const DATA_POLL_MS = 60_000; // re-reads the prefetched JSON, not the sources
 const CODE_POLL_MS = 5 * 60_000; // looks for a newly deployed version
@@ -7,8 +8,8 @@ const IMAGE_MS = 3600_000; // how often images are fetched again
 const TICK_MS = 15_000;
 const STALE_MS = 3 * 3600_000; // past the red-alert horizon the data cannot be trusted
 const QUAKE_LATE_MS = 30 * 60_000; // several of the 5-minute checks missed
-const TREND_DAYS = 7;
-const TREND_GAP_MS = 24 * 3600_000; // no line across longer outages
+const POWER_LATE_MS = 1 * 3600_000; // more than five 10-minute updates missed
+const RESERVOIR_LATE_MS = 3 * 3600_000;
 
 // Fixed-name "latest" files, loaded straight from 氣象署 as plain images so they
 // stay current however old the prefetch is.
@@ -33,7 +34,6 @@ function ago(ms) {
 }
 
 let data = null;
-let history = [];
 let quakes = null;
 let loadError = "";
 
@@ -46,12 +46,45 @@ function rainText({ rainLevel, rain3h, rain5h }) {
 }
 
 const WATER_NAMES = { red: "紅色警戒", yellow: "黃色警戒" };
+const POWER_NAMES = {
+  yellow: "供電吃緊（黃燈）",
+  orange: "供電警戒（橘燈）",
+  red: "限電警戒（紅燈）",
+  black: "限電準備（黑燈）",
+};
+const POWER_STATE_NAMES = {
+  normal: "供電充裕",
+  yellow: "供電吃緊",
+  orange: "供電警戒",
+  red: "限電警戒",
+  black: "限電準備",
+  unknown: "資料不足",
+};
 
 // Empty while the stream is normal: the water card already shows the reading.
 function waterText(water) {
   if (WATER_NAMES[water?.state])
     return `水位 ${water.level.toFixed(2)} m 達${WATER_NAMES[water.state]}`;
   return water?.state === "unknown" ? "水位資料不足，無法判斷" : "";
+}
+
+const plainNumber = (value, digits = 1) => {
+  const text = Number(value).toFixed(digits);
+  return digits > 0 ? text.replace(/\.?0+$/, "") : text;
+};
+
+// Shown for yellow/orange (rate) and red/black (reserve capacity) at every level.
+function powerText(power) {
+  const state = power?.state;
+  if (state === "yellow" || state === "orange")
+    return isNum(power.reservePercent)
+      ? `今日尖峰備轉容量率 ${plainNumber(power.reservePercent, 1)}%`
+      : "今日尖峰備轉容量率 --";
+  if (state === "red" || state === "black")
+    return isNum(power.reserve)
+      ? `今日尖峰備轉容量 ${plainNumber(power.reserve, 1)} 萬瓩`
+      : "今日尖峰備轉容量 --";
+  return "";
 }
 
 const validity = (w) => (w.validTo ? `至 ${fmtDay.format(new Date(w.validTo))} ${fmtTime.format(new Date(w.validTo))}` : "");
@@ -65,21 +98,29 @@ function renderAlert(now) {
   const others = alert.warnings.filter((w) => !w.severe && w !== heavyRain).map((w) => w.name);
   document.body.dataset.level = alert.level;
 
+  const powerState = alert.power?.state;
+  const powerLevel =
+    powerState === "red" || powerState === "black" ? "red"
+    : powerState === "yellow" || powerState === "orange" ? "yellow"
+    : null;
+  const powerCause = POWER_NAMES[powerState] && powerLevel === alert.level ? POWER_NAMES[powerState] : "";
+
   let title;
   let detail;
   if (alert.level === "severe") {
     // Several at once: names only, so the bar stays on one line.
     const several = severe.length > 1;
     title = severe.map((w) => (several ? w.name.replace(/（.*?）/g, "") : w.name)).join("・");
-    detail = [several ? "" : [severe[0].area, validity(severe[0])].filter(Boolean).join("，"), waterText(alert.water), rainText(alert), ...others];
+    detail = [several ? "" : [severe[0].area, validity(severe[0])].filter(Boolean).join("，"), waterText(alert.water), rainText(alert), powerText(alert.power), ...others];
   } else {
     // Name whatever put the dashboard at this level.
     const causes = heavyRain ? [heavyRain.name] : [];
     if (alert.water?.state === alert.level && WATER_NAMES[alert.level]) causes.push(`溪水位${WATER_NAMES[alert.level]}`);
     if (alert.rainLevel === alert.level)
       causes.push({ red: "即將降雨", yellow: "降雨注意", normal: "目前無警示", unknown: "無法判斷警示" }[alert.level]);
+    if (powerCause) causes.push(powerCause);
     title = causes.join("・");
-    detail = [heavyRain && [heavyRain.area, validity(heavyRain)].filter(Boolean).join("，"), waterText(alert.water), rainText(alert), ...others];
+    detail = [heavyRain && [heavyRain.area, validity(heavyRain)].filter(Boolean).join("，"), waterText(alert.water), rainText(alert), powerText(alert.power), ...others];
   }
   detail = detail.filter(Boolean).join("　");
   text("alertTitle", title);
@@ -315,72 +356,75 @@ function waterChartSvg(c) {
     </svg>`;
 }
 
-// ---- 累積水位圖 (accumulated readings over time) ---------------------------
-function renderTrend(now) {
-  const points = history
-    .map(([t, v]) => [Date.parse(t), Number(v)])
-    .filter(([t, v]) => Number.isFinite(v) && t > now - TREND_DAYS * 86400_000 && t <= now);
-  if (points.length < 2) {
-    text("trendRange", "");
-    text("trendStats", "");
-    $("trendChart").innerHTML = `<p class="empty">水位紀錄累積中</p>`;
-    return;
+// ---- Power (台電負載) ------------------------------------------------------
+const fmtNum = (value, digits = 1) => Number(value).toLocaleString("en-US", { maximumFractionDigits: digits });
+
+function renderTime(id, iso, now, lateMs) {
+  const el = $(id);
+  const at = Date.parse(iso);
+  const valid = Number.isFinite(at);
+  el.classList.toggle("late", valid && now - at > lateMs);
+  el.textContent = valid ? fmtTime.format(at) : "--";
+}
+
+function renderPowerAge(power, now) {
+  renderTime("powerTime", power?.publishedAt, now, POWER_LATE_MS);
+}
+
+function renderPower(power, now = Date.now()) {
+  const usage = isNum(power?.usagePercent) ? Number(power.usagePercent) : null;
+  const arc = $("powerArc");
+  if (usage != null) {
+    const clamped = Math.min(100, Math.max(0, usage));
+    arc.style.stroke = powerColor(clamped);
+    arc.setAttribute("stroke-dasharray", `${clamped} 100`);
+    $("powerGauge").setAttribute("aria-label", `台電負載使用率 ${plainNumber(usage, 1)}%`);
+  } else {
+    arc.style.stroke = "";
+    arc.setAttribute("stroke-dasharray", "0 100");
   }
+  text("powerPercent", usage != null ? `${plainNumber(usage, 1)}%` : "--");
+  text("powerLoad", isNum(power?.load) ? `${fmtNum(power.load)} 萬瓩` : "--");
+  text("powerPeak", isNum(power?.peakLoad) ? `${fmtNum(power.peakLoad)} 萬瓩` : "--");
 
-  const { yellowAlertM: yellow, redAlertM: red } = data?.water?.chart || {};
-  const values = points.map(([, v]) => v);
-  const [last, max] = [values.at(-1), Math.max(...values)];
-  const from = points[0][0];
-  // The reading closest to 24 h before the latest one, if there is one near enough.
-  const target = points.at(-1)[0] - 86400_000;
-  const dayAgo = points
-    .filter(([t]) => Math.abs(t - target) < 6 * 3600_000)
-    .sort((a, b) => Math.abs(a[0] - target) - Math.abs(b[0] - target))[0];
+  const state = evaluatePower(power, now).state;
+  $("powerDot").dataset.state = state;
+  text("powerState", POWER_STATE_NAMES[state]);
+  renderPowerAge(power, now);
+}
 
-  text("trendRange", `近 ${Math.max(1, Math.round((now - from) / 86400_000))} 日`);
-  text("trendStats", `期間最高 ${max.toFixed(2)} m` + (dayAgo
-    ? `・較 1 日前 ${last >= dayAgo[1] ? "+" : "−"}${Math.abs(last - dayAgo[1]).toFixed(2)} m` : ""));
+// ---- Reservoir (石門水庫) --------------------------------------------------
+function renderReservoirAge(reservoir, now) {
+  renderTime("reservoirTime", reservoir?.observedAt, now, RESERVOIR_LATE_MS);
+}
 
-  // Zero-based and always including the warning lines, so a few centimetres of
-  // change is never drawn as if the stream were about to flood.
-  const W = 880, H = 320, L = 52, R = 868, T = 14, B = 278;
-  const yMax = Math.max(max, red || 0, yellow || 0) * 1.08 || 1;
-  const x = (t) => L + ((t - from) / (now - from)) * (R - L);
-  const y = (v) => B - (v / yMax) * (B - T);
-
-  const runs = [];
-  for (const p of points) {
-    const run = runs.at(-1);
-    if (run && p[0] - run.at(-1)[0] <= TREND_GAP_MS) run.push(p);
-    else runs.push([p]);
+function renderReservoir(reservoir, now = Date.now()) {
+  const percent = isNum(reservoir?.percent) ? Number(reservoir.percent) : null;
+  const water = $("reservoirWater");
+  if (percent != null) {
+    const clamped = Math.min(100, Math.max(0, percent));
+    const top = 140 - (clamped / 100) * (140 - 28);
+    water.setAttribute("y", String(top));
+    water.setAttribute("height", String(140 - top));
+    water.style.fill = reservoirColor(clamped);
+    water.style.opacity = "0.32";
+    text("reservoirPercent", `${plainNumber(percent, 1)}%`);
+  } else {
+    water.setAttribute("y", "140");
+    water.setAttribute("height", "0");
+    water.style.fill = "";
+    text("reservoirPercent", "--");
   }
-  const line = (run) => run.map(([t, v]) => `${x(t).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-
-  let grid = "";
-  for (let v = 0; v <= yMax; v += 1)
-    grid += `<line class="tc-grid" x1="${L}" x2="${R}" y1="${y(v)}" y2="${y(v)}" />
-      <text class="tc-tick" x="${L - 10}" y="${y(v) + 7}" text-anchor="end">${v}</text>`;
-  // Day ticks at Taipei midnight (UTC+8).
-  for (let t = Math.ceil((from + 8 * 3600_000) / 86400_000) * 86400_000 - 8 * 3600_000; t < now; t += 86400_000) {
-    const nearEdge = x(t) > R - 24 || x(t) < L + 24;
-    grid += `<line class="tc-day" x1="${x(t)}" x2="${x(t)}" y1="${B}" y2="${B + 8}" />` +
-      (nearEdge ? "" : `<text class="tc-tick" x="${x(t)}" y="${B + 32}" text-anchor="middle">${fmtDay.format(new Date(t))}</text>`);
-  }
-  const warn = (v, cls, name) => (isNum(v)
-    ? `<line class="wc-${cls}" x1="${L}" x2="${R}" y1="${y(v)}" y2="${y(v)}" />
-       <text class="tc-warn" x="${L + 8}" y="${y(v) + 24}">${name} ${v} m</text>` : "");
-  const [endX, endY] = [x(points.at(-1)[0]), y(last)];
-
-  $("trendChart").innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="新街橋累積水位圖，最新 ${last} 公尺，期間最高 ${max} 公尺">
-      ${grid}
-      ${warn(red, "red", "紅色警戒")}
-      ${warn(yellow, "yellow", "黃色警戒")}
-      ${runs.map((run) => `<polygon class="tc-area" points="${x(run[0][0])},${B} ${line(run)} ${x(run.at(-1)[0])},${B}" />
-        <polyline class="tc-line" points="${line(run)}" />`).join("")}
-      <circle class="tc-dot" cx="${endX}" cy="${endY}" r="6" />
-      <text class="tc-last" x="${Math.min(endX, R)}" y="${endY - 16}" text-anchor="end">${last.toFixed(2)} m</text>
-    </svg>`;
+  text("reservoirFullLabel", isNum(reservoir?.fullLevelM)
+    ? `滿水位 ${Number(reservoir.fullLevelM).toFixed(1)} m` : "滿水位 -- m");
+  text("reservoirLevel", isNum(reservoir?.levelM) ? `${Number(reservoir.levelM).toFixed(2)} m` : "--");
+  text("reservoirStorage", isNum(reservoir?.storage)
+    ? `${Math.round(Number(reservoir.storage)).toLocaleString("en-US")} 萬 m³` : "--");
+  if (isNum(reservoir?.changeTodayM)) {
+    const change = Number(reservoir.changeTodayM);
+    text("reservoirChange", `${change >= 0 ? "+" : ""}${change.toFixed(2)} m`);
+  } else text("reservoirChange", "--");
+  renderReservoirAge(reservoir, now);
 }
 
 // ---- Loop -----------------------------------------------------------------
@@ -397,17 +441,32 @@ function tick() {
   renderStatus(now);
   renderAlert(now);
   renderWaterAge(data?.water, now);
+  renderPowerAge(data?.power, now);
+  renderReservoirAge(data?.reservoir, now);
+}
+
+function newerPower(primary, fallback) {
+  if (!primary) return fallback ?? null;
+  if (!fallback) return primary;
+  const a = Date.parse(primary.publishedAt);
+  const b = Date.parse(fallback.publishedAt);
+  if (Number.isFinite(a) && Number.isFinite(b)) return a >= b ? primary : fallback;
+  if (Number.isFinite(a)) return primary;
+  if (Number.isFinite(b)) return fallback;
+  return primary;
 }
 
 async function load() {
   // On its own: an earthquake must show even if the other data fails.
   quakes = await getJson("./data/quakes.json").catch(() => quakes);
+  const powerRequest = getJson("./data/power.json").catch(() => null);
   try {
     data = await getJson("./data/summary.json");
-    history = await getJson("./data/water-history.json").catch(() => history);
+    data.power = newerPower(await powerRequest, data.power);
     renderWeather(data.weather);
     renderWater(data.water);
-    renderTrend(Date.now());
+    renderPower(data.power);
+    renderReservoir(data.reservoir);
   } catch (error) {
     // Keep showing the last data; its age is on screen.
     loadError = "資料載入失敗，自動重試中";
@@ -421,7 +480,7 @@ async function load() {
 // The TV page is never reloaded by hand, so it reloads itself once a new version
 // is deployed. index.html is left out: the CDN may inject per-request markup
 // there, which would look like an endless stream of updates.
-const CODE_FILES = ["./app.js", "./alert.js", "./temp-color.js", "./styles.css"];
+const CODE_FILES = ["./app.js", "./alert.js", "./cameras.js", "./gauge-color.js", "./temp-color.js", "./styles.css"];
 let runningCode = null;
 
 async function readCode(cache) {

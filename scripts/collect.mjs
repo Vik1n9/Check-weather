@@ -12,6 +12,8 @@ import {
   getWaterStationOpenData,
   getTodayRainProbability,
   getWarnings,
+  getPower,
+  getReservoir,
   appendWaterHistory,
   computeTodayHighLow,
   parseTaipeiTime,
@@ -106,12 +108,20 @@ async function prefetchWater() {
 // ---- All sources ----------------------------------------------------------
 // `previous` and `history` are the last stored results (or {} and []).
 export async function collect(previous = {}, history = []) {
-  const [weatherR, waterR, warningsR] = await Promise.allSettled([
+  const [weatherR, waterR, warningsR, powerR, reservoirR] = await Promise.allSettled([
     prefetchWeather(),
     prefetchWater(),
     getWarnings(),
+    getPower(),
+    getReservoir(),
   ]);
-  for (const [name, r] of Object.entries({ weather: weatherR, water: waterR, warnings: warningsR }))
+  for (const [name, r] of Object.entries({
+    weather: weatherR,
+    water: waterR,
+    warnings: warningsR,
+    power: powerR,
+    reservoir: reservoirR,
+  }))
     if (r.status === "rejected") console.error(`[${name}] ${r.reason?.message}`);
 
   const weather = weatherR.status === "fulfilled" ? weatherR.value : previous.weather ?? null;
@@ -127,11 +137,14 @@ export async function collect(previous = {}, history = []) {
       : previous.water ?? { found: false, station: TARGET_STATION, liveUrl: RIVER_URL, note: "暫時無法取得水位資料。" },
     // Kept with its own checkedAt, so the page can tell "no warnings" from "stale".
     warnings: warningsR.status === "fulfilled" ? warningsR.value : previous.warnings ?? null,
+    power: powerR.status === "fulfilled" ? powerR.value : previous.power ?? null,
+    reservoir: reservoirR.status === "fulfilled" ? reservoirR.value : previous.reservoir ?? null,
     generatedAt: new Date().toISOString(),
     generatedAtTaipei: taipeiClock(),
   };
   console.log(
-    `weather: ${weatherR.status}, warnings: ${warningsR.status}, water: ${summary.water?.found ? "found" : "missing"}`,
+    `weather: ${weatherR.status}, warnings: ${warningsR.status}, water: ${summary.water?.found ? "found" : "missing"}, ` +
+    `power: ${powerR.status}, reservoir: ${reservoirR.status}`,
   );
   return {
     summary,

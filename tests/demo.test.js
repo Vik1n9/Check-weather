@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 import { CATEGORIES, buildData, normalizeSelection } from "../docs/demo/scenarios.js";
-import { activeQuakes, evaluateAlert } from "../docs/alert.js";
+import { activeQuakes, evaluateAlert, evaluatePower } from "../docs/alert.js";
 import { quakeTrigger } from "../scripts/sources.mjs";
 import { buildDemoHtml } from "../scripts/build-demo.mjs";
 
@@ -22,6 +22,20 @@ test("each option of each category gives the expected alert result", () => {
       red: ["red", "normal", "red"],
       stale: ["normal", "normal", "unknown"],
       missing: ["normal", "normal", "unknown"],
+    },
+    power: {
+      normal: ["normal", "normal", "normal"],
+      yellow: ["yellow", "normal", "normal"],
+      orange: ["yellow", "normal", "normal"],
+      red: ["red", "normal", "normal"],
+      black: ["red", "normal", "normal"],
+      stale: ["normal", "normal", "normal"],
+    },
+    reservoir: {
+      full: ["normal", "normal", "normal"],
+      half: ["normal", "normal", "normal"],
+      low: ["normal", "normal", "normal"],
+      missing: ["normal", "normal", "normal"],
     },
     quake: {
       none: ["normal", "normal", "normal"],
@@ -61,13 +75,18 @@ test("each option of each category gives the expected alert result", () => {
   }
 });
 
-test("water history rises to the current level only in the last 12 hours", () => {
+test("power scenarios evaluate to their official light and reservoir data has no history", () => {
   const now = Date.parse("2026-12-30T03:00:00Z");
-  const { history } = buildData({ water: "red" }, now, now);
-  const dayBeforeEnd = history.at(-25)[1];
-  const last = history.at(-1)[1];
-  assert.ok(dayBeforeEnd < 1.0, `24h before end was ${dayBeforeEnd}`);
-  assert.equal(last, 2.95);
+  const states = { normal: "normal", yellow: "yellow", orange: "orange", red: "red", black: "black", stale: "unknown" };
+  for (const [value, state] of Object.entries(states)) {
+    const data = buildData({ power: value }, now, now);
+    assert.equal(evaluatePower(data.summary.power, now).state, state, `power=${value}`);
+    assert.deepEqual(data.power, data.summary.power);
+  }
+  const reservoir = buildData({ reservoir: "low" }, now, now);
+  assert.equal(reservoir.summary.reservoir.percent, 10);
+  assert.equal(buildData({ reservoir: "missing" }, now, now).summary.reservoir, null);
+  assert.ok(!("history" in reservoir));
 });
 
 test("rain data rebuilt at a later time still evaluates as red", () => {
@@ -123,4 +142,6 @@ test("the dashboard only links to the test page and cannot simulate anything its
   assert.match(html, /<a class="demo-link" href="\.\/demo\/">測試<\/a>/);
   for (const file of ["app.js", "alert.js"])
     assert.doesNotMatch(await read(file), /URLSearchParams|location\.search|scenarios\.js|buildData/);
+  assert.doesNotMatch(await read("demo/demo.js"), /water-history\.json/);
+  assert.match(await read("demo/demo.js"), /"power\.json": "power"/);
 });
