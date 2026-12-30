@@ -398,6 +398,13 @@ function renderTemp(id, celsius) {
 }
 
 function renderWeather(weather) {
+  // The backup is for another place, so the card names it.
+  text("weatherTitle", `${weather?.station || "農工中心"}氣象`);
+  if (weather?.backup) {
+    const note = document.createElement("small");
+    note.textContent = "備援資料，農工中心無更新";
+    $("weatherTitle").append(note);
+  }
   const current = weather?.current || {};
   const today = weather?.today || {};
   renderTemp("todayLow", today.lowC);

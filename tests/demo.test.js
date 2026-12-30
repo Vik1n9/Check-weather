@@ -58,6 +58,7 @@ test("each option of each category gives the expected alert result", () => {
       ok: ["normal", "normal", "normal"],
       stale: ["normal", "normal", "normal"],
       weatherLate: ["unknown", "unknown", "normal"],
+      weatherBackup: ["normal", "normal", "normal"],
       warningsLate: ["normal", "normal", "normal"],
       warningsBackup: ["severe", "normal", "normal"],
       quakeLate: ["normal", "normal", "normal"],
@@ -76,6 +77,13 @@ test("each option of each category gives the expected alert result", () => {
       );
     }
   }
+});
+
+test("weatherBackup names the other place", () => {
+  const now = Date.parse("2026-12-30T03:00:00Z");
+  const { weather } = buildData({ system: "weatherBackup" }, now, now).summary;
+  assert.deepEqual([weather.station, weather.backup], ["中壢區", true]);
+  assert.equal(buildData({}, now, now).summary.weather.backup, undefined);
 });
 
 test("warningsBackup marks the backup item and keeps checkedAt 45 minutes old", () => {

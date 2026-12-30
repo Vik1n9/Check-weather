@@ -40,6 +40,9 @@ import {
   NCDR_FEED_URL,
   NCDR_ACTIVE_URL,
   CWA_GT_URL,
+  taipeiClock,
+  WEATHER_STATION,
+  WEATHER_TOWN,
   CWA_WARN_CONTENT_URL,
   CWA_WARN_TOWN_URL,
   TARGET_STATION_NO,
@@ -1958,6 +1961,9 @@ const DATA_CRON = "2,4,12,14,22,24,30,32,34,42,44,52,54 * * * *";
 const OPEN_DATA = `<DATA><STATION_ID>${TARGET_STATION_NO}</STATION_ID><STATION>新街橋</STATION>
 <DATATIME>2026-12-30 22:20:00</DATATIME><WATERHEIGHT_M>0.74</WATERHEIGHT_M></DATA>`;
 
+// The time as 氣象署 prints it. A reading over 3 hours old makes the town backup start.
+const cwaTime = (hoursAgo = 0) => taipeiClock(new Date(Date.now() - hoursAgo * 3600_000)).slice(5, 16);
+
 function mockSources(t, { openData = OPEN_DATA } = {}) {
   clearFetchCache();
   t.mock.method(console, "log", () => {});
@@ -1969,7 +1975,7 @@ function mockSources(t, { openData = OPEN_DATA } = {}) {
     calls.push(link);
     if (link.endsWith("_3hr_PC.html")) return new Response(FORECAST_PAGE);
     if (link === CWA_GT_URL)
-      return new Response("var GT_Time = {'C':'12/30 22:00'};\nvar GT = {'M024':{'C_T':'19','RH':'90'}};");
+      return new Response(`var GT_Time = {'C':'${cwaTime()}'};\nvar GT = {'M024':{'C_T':'19','RH':'90'}};`);
     if (link === WATER_OPENDATA_URL) return new Response(openData);
     if (link === CWA_WARN_CONTENT_URL) return new Response("var WarnAll = [];\nvar WarnContent = {};");
     if (link === CWA_WARN_TOWN_URL) return new Response("var WarnTown = {'6800200':[]};");
@@ -2011,6 +2017,41 @@ test("the data cron asks one group of sources per run and merges the results", a
   assert.equal(summary.water.level, "0.74m");
   assert.equal(summary.weather.current.temperatureC, "19");
   assert.deepEqual(Object.keys(env.DATA.metadata.get("summary.json").steps), ["weather", "water", "warnings"]);
+});
+
+test("the weather comes from 中壢區 only when the station fails or has stopped", async (t) => {
+  t.mock.method(console, "log", () => {});
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(console, "error", () => {});
+  const calls = [];
+  let station, town;
+  const gt = (id, { hoursAgo = 0, temperature = "19" }) =>
+    new Response(`var GT_Time = {'C':'${cwaTime(hoursAgo)}'};\nvar GT = {'${id}':{'C_T':'${temperature}','RH':'90'}};`);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const link = String(url);
+    calls.push(link);
+    const place = [WEATHER_TOWN.gtUrl, WEATHER_TOWN.forecastUrl].includes(link) ? WEATHER_TOWN : WEATHER_STATION;
+    const state = place === WEATHER_TOWN ? town : station;
+    if (!state) return new Response("", { status: 503 });
+    return link === place.gtUrl ? gt(place.id, state) : new Response(FORECAST_PAGE);
+  });
+  const previous = { weather: { station: "農工中心", current: { temperatureC: "7" } } };
+  const run = async (stationState, townState) => {
+    [station, town] = [stationState, townState];
+    calls.length = 0;
+    clearFetchCache();
+    const { summary } = await collect(previous, [], ["weather"]);
+    return [summary.weather.station, summary.weather.backup, summary.weather.current.temperatureC, calls.length];
+  };
+
+  assert.deepEqual(await run({}, { temperature: "21" }), ["農工中心", undefined, "19", 2]); // the town is not asked
+  assert.deepEqual(await run({ hoursAgo: 2 }, { temperature: "21" }), ["農工中心", undefined, "19", 2]);
+  assert.deepEqual(await run(null, { temperature: "21" }), ["中壢區", true, "21", 4]);
+  assert.deepEqual(await run({ hoursAgo: 4 }, { temperature: "21" }), ["中壢區", true, "21", 4]);
+  assert.deepEqual(await run({ temperature: "-" }, { temperature: "21" }), ["中壢區", true, "21", 4]);
+  assert.deepEqual(await run({ hoursAgo: 4 }, { hoursAgo: 4, temperature: "21" }), ["農工中心", undefined, "19", 4]);
+  assert.deepEqual(await run({ hoursAgo: 4 }, null), ["農工中心", undefined, "19", 4]);
+  assert.deepEqual(await run(null, null), ["農工中心", undefined, "7", 4]); // the last good value stays
 });
 
 test("the stream and the warnings run every 10 minutes, with one KV write per run", async (t) => {

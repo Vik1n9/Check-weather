@@ -5,7 +5,7 @@
 // Each source is isolated: a failure in one degrades gracefully and never
 // blanks out the previously-good summary.
 import {
-  getWeather,
+  getWeatherOrBackup,
   getRiverStation,
   getWaterStationPOI,
   getWaterStationChart,
@@ -24,13 +24,13 @@ import {
 
 // ---- Weather --------------------------------------------------------------
 async function prefetchWeather() {
-  const weather = await getWeather();
+  const { weather, place } = await getWeatherOrBackup();
   const today = computeTodayHighLow(weather);
   let rainSlots = [];
   // Today's rain probability is a separate module; never let it sink the whole
   // weather card if it's momentarily unavailable.
   try {
-    const pop = await getTodayRainProbability();
+    const pop = await getTodayRainProbability(place);
     today.rainProbabilityPercent = pop.probabilityPercent;
     rainSlots = pop.slots;
   } catch (error) {
@@ -39,6 +39,7 @@ async function prefetchWeather() {
   }
   return {
     station: weather.station,
+    ...(weather.backup ? { backup: true } : {}), // another place: the page says so
     observedAt: weather.observedAt,
     observedAtIso: weather.observedAtIso, // the page tells by it when the station has stopped
     current: weather.current,

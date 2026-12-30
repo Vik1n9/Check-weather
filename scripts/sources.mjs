@@ -217,19 +217,33 @@ export function parseObservedTime(label, now = Date.now()) {
   return new Date(at).toISOString();
 }
 
-export async function getWeather() {
+// Where the weather card can come from. Both have the same file format and the same
+// host (氣象署), so the town covers a stopped station, not an outage of the whole site.
+export const WEATHER_STATION = {
+  name: "農工中心", id: TARGET_PID, gtUrl: CWA_GT_URL,
+  forecastUrl: `${CWA_AGRIM_3HR_BASE}${TARGET_PID}_3hr_PC.html`,
+};
+export const WEATHER_TOWN = {
+  name: TARGET_TOWN.name, id: TARGET_TOWN.id, backup: true,
+  gtUrl: "https://www.cwa.gov.tw/Data/js/GT/TableData_GT_T_68.js",
+  forecastUrl: `https://www.cwa.gov.tw/V8/C/W/Town/MOD/3hr/${TARGET_TOWN.id}_3hr_PC.html`,
+};
+const WEATHER_STOPPED_MS = 3 * 3600_000; // as WEATHER_LATE_MS on the page
+
+export async function getWeather(place = WEATHER_STATION) {
   // CWA also has one file with this forecast for every station, but it is 394 KB, and
   // the Worker has 10 ms of CPU time per run. The two agreed in all 40 values (2026-12-30).
-  const source = `${CWA_AGRIM_3HR_BASE}${TARGET_PID}_3hr_PC.html`;
-  const [page, gtScript] = await Promise.all([fetchText(source), fetchText(CWA_GT_URL)]);
+  const source = place.forecastUrl;
+  const [page, gtScript] = await Promise.all([fetchText(source), fetchText(place.gtUrl)]);
   const forecast = parseForecastTemps(page);
-  if (!forecast.length) throw new Error(`CWA station ${TARGET_PID} has no forecast`);
+  if (!forecast.length) throw new Error(`CWA has no forecast for ${place.name}`);
 
-  const now = readScriptVar(gtScript, "GT", TARGET_PID) || {};
+  const now = readScriptVar(gtScript, "GT", place.id) || {};
   const observedAt = htmlText(readScriptVar(gtScript, "GT_Time")?.C || "");
   return {
-    station: "農工中心",
-    pid: TARGET_PID,
+    station: place.name,
+    ...(place.backup ? { backup: true } : {}),
+    pid: place.id,
     source,
     observedAt,
     observedAtIso: parseObservedTime(observedAt),
@@ -249,6 +263,34 @@ export async function getWeather() {
 function attr(tag, name) {
   const match = tag.match(new RegExp(`${name}=["']([^"']*)`, "i"));
   return match ? match[1] : "";
+}
+
+// The station, or the town when the station fails, has no temperature or has stopped.
+// The town is asked only then, and is used only if its own reading is current.
+export async function getWeatherOrBackup(now = Date.now()) {
+  const current = (weather) => now - Date.parse(weather.observedAtIso) < WEATHER_STOPPED_MS
+    && String(weather.current.temperatureC ?? "").trim() !== ""
+    && Number.isFinite(Number(weather.current.temperatureC));
+  let station = null;
+  let reason;
+  try {
+    station = await getWeather();
+    if (current(station)) return { weather: station, place: WEATHER_STATION };
+    reason = new Error(`${WEATHER_STATION.name} has no current reading (${station.observedAt || "no time"})`);
+  } catch (error) {
+    reason = error;
+  }
+  console.warn(`[weather] station: ${reason.message}`);
+  try {
+    const town = await getWeather(WEATHER_TOWN);
+    if (!current(town)) throw new Error(`no current reading (${town.observedAt || "no time"})`);
+    console.warn(`[weather] backup used: ${WEATHER_TOWN.name}`);
+    return { weather: town, place: WEATHER_TOWN };
+  } catch (error) {
+    console.warn(`[weather] backup: ${error.message}`);
+  }
+  if (!station) throw reason;
+  return { weather: station, place: WEATHER_STATION };
 }
 
 export function collectInputs(html) {
@@ -1001,11 +1043,11 @@ export function parseRainSlots(html, now = new Date()) {
     .filter((slot) => slot.pop != null);
 }
 
-export async function getTodayRainProbability(pid = TARGET_PID, now = new Date()) {
-  const url = `${CWA_AGRIM_3HR_BASE}${pid}_3hr_PC.html`;
+export async function getTodayRainProbability(place = WEATHER_STATION, now = new Date()) {
+  const url = place.forecastUrl;
   const html = await fetchText(url, {}, 30_000);
   return {
-    pid,
+    pid: place.id,
     ...parseRainProbability(html, now),
     slots: parseRainSlots(html, now),
     source: url,

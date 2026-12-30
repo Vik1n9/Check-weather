@@ -83,6 +83,7 @@ export const CATEGORIES = [
       { value: "ok", label: "正常" },
       { value: "stale", label: "資料過舊" },
       { value: "weatherLate", label: "氣象停止更新" },
+      { value: "weatherBackup", label: "氣象改用備援資料" },
       { value: "warningsLate", label: "特報停止更新" },
       { value: "warningsBackup", label: "特報改用備援資料" },
       { value: "quakeLate", label: "地震偵測中斷" },
@@ -336,7 +337,7 @@ export function buildData(selection, now, quakeAt = now) {
   return {
     summary: {
       weather: {
-        station: "農工中心",
+        ...(chosen.system === "weatherBackup" ? { station: "中壢區", backup: true } : { station: "農工中心" }),
         observedAt: taipeiStamp(weatherMs).slice(0, 16),
         observedAtIso: new Date(weatherMs).toISOString(),
         forecastAt: new Date(weatherMs).toISOString(),
