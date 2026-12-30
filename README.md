@@ -88,7 +88,8 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
 - **備援來源：桃園市水情資訊網 — 新街橋**：開放資料沒有水位時才使用。從地圖 POI 來源（`proxy.ashx?op=GetAlertInfoPOI&type=WStation`）
   讀取新街橋即時水位、河岸高度、觀測時間與「官方測站即時影像」。該影像是純 `<img>`，
   不受地圖頁 `X-Frame-Options` 限制，因此可由瀏覽器直接載入；
-  Worker 每次排程會存一張截圖（`/data/camera.jpg`）並標示時間；抓不到時才由瀏覽器直接載入，再失敗則顯示提示文字。即時水位另以 `Default.aspx` 取得溪流名稱與備援水位。
+  頁面每小時載入一次並標示時間，失敗時顯示提示文字，每分鐘重試。不經 Worker，因為影像主機不回應 Cloudflare
+  （2026-12-30 每小時的截圖都逾時，台灣的瀏覽器則正常）。即時水位另以 `Default.aspx` 取得溪流名稱與備援水位。
 - **新街橋水位圖（剖面圖）**：水情網「詳細資訊」彈窗的剖面圖由
   `TYSAMOBILE/DataReview/D3_reservior_mountain.aspx?no=<測站編號>` 提供（新街橋編號
   `20160519140201`，取自 `water.aspx` 本局列管水位站清單的「詳細資訊」連結）。該頁把海拔高、
@@ -142,7 +143,7 @@ GitHub Actions（每小時／可手動）→ scripts/prefetch.mjs → docs/data/
 GitHub Pages（main /docs）→ 顯示靜態頁面（讀 ./data/summary.json）
   └─ 水位圖以行內 SVG 重繪剖面圖（海拔高／左右岸／黃紅警戒／目前水位）
   └─ 石門水庫由頁面直接讀取水利署開放資料（docs/reservoir.js）
-  └─ 測站影像顯示排程截圖；沒有截圖時直接載入（純 <img>），再失敗則顯示提示文字
+  └─ 測站影像由瀏覽器直接載入（純 <img>），失敗則顯示提示文字
 ```
 
 - `docs/` — 靜態站台（`index.html` / `app.js` / `styles.css`）與預抓產物 `docs/data/`

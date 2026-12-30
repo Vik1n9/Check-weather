@@ -796,23 +796,6 @@ export async function checkBackups(previous, now = Date.now()) {
   return { triedAt, scweb, ncdr };
 }
 
-// One still from the station camera. `?live=1` may answer with an endless stream,
-// so both time and type are checked. Throws when there is no usable image.
-export async function getCameraSnapshot(url) {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(10_000),
-    headers: { "User-Agent": "Mozilla/5.0 watcher local dashboard" },
-  });
-  const type = response.headers.get("Content-Type") || "";
-  if (!response.ok || !/^image\/(jpeg|png|webp|gif)\b/i.test(type)) {
-    await response.body?.cancel();
-    throw new Error(`camera answered ${response.status} ${type || "without a type"}`);
-  }
-  const body = await response.arrayBuffer();
-  if (!body.byteLength) throw new Error("camera answered an empty image");
-  return { type, body };
-}
-
 // ---- River-stage cross-section (水位圖, D3_reservior_mountain.aspx) ---------
 // The detail page embeds every value the official 剖面圖 draws as plain inline
 // JS: config1.* for the banks / alert levels / current reading, and var arrays

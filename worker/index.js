@@ -4,7 +4,7 @@
 // every few minutes, as an hour would be too late for those. See wrangler.jsonc and
 // the README for deployment.
 import { collect } from "../scripts/collect.mjs";
-import { checkBackups, getCameraSnapshot, getPower, getQuakes, QUAKE_CRON } from "../scripts/sources.mjs";
+import { checkBackups, getPower, getQuakes, QUAKE_CRON } from "../scripts/sources.mjs";
 
 // The free plan allows 10 ms of CPU time per run, and one run for every source took
 // 13-34 ms (2026-12-30). So each run asks only some of them. The minutes are in
@@ -18,24 +18,9 @@ const stepAt = (minute) =>
 // A step older than this means a cron run was missed (or none has happened yet).
 const OVERDUE_MS = 90 * 60_000;
 
-const CAMERA = "camera.jpg";
 const QUAKES = "quakes.json";
 const QUAKE_BACKUPS = "quake-backups.json";
 const POWER = "power.json";
-
-// Stores one still of the station camera per run. Returns its time, or null when
-// the camera was out of reach; the page then loads the camera directly instead.
-async function saveSnapshot(env, url) {
-  if (!url) return null;
-  try {
-    const { type, body } = await getCameraSnapshot(url);
-    await env.DATA.put(CAMERA, body, { metadata: { type } });
-    return new Date().toISOString();
-  } catch (error) {
-    console.warn(`[camera] ${error.message}`);
-    return null;
-  }
-}
 
 // Runs one step and merges it into the stored summary. The metadata holds the time
 // of the last run of each step, by the name of its first source.
@@ -50,7 +35,6 @@ async function refresh(env, step) {
   const history = await env.DATA.get("water-history.json", "json")
     ?? await (await env.ASSETS.fetch("https://assets.local/data/water-history.json")).json();
   const next = await collect(previous ?? {}, history, step);
-  if (next.summary.water) next.summary.water.snapshotAt = await saveSnapshot(env, next.summary.water.imageUrl);
   await Promise.all([save(next), env.DATA.put("water-history.json", JSON.stringify(next.history))]);
 }
 
@@ -100,13 +84,6 @@ export default {
   // Only /data/* reaches the Worker (run_worker_first); the rest is static.
   async fetch(request, env, ctx) {
     const file = new URL(request.url).pathname.slice("/data/".length);
-    if (file === CAMERA) {
-      const { value, metadata } = await env.DATA.getWithMetadata(CAMERA, "arrayBuffer");
-      if (!value) return new Response("Not found", { status: 404 });
-      return new Response(value, {
-        headers: { "Content-Type": metadata?.type ?? "image/jpeg", "Cache-Control": "no-store" },
-      });
-    }
     if (file !== "summary.json" && file !== "water-history.json" && file !== QUAKES && file !== QUAKE_BACKUPS && file !== POWER) {
       // Notably radar.png: the committed copy is old and must not pass for current.
       return new Response("Not found", { status: 404 });

@@ -394,11 +394,11 @@ function renderWeather(weather) {
   text("weatherObserved", weather?.observedAt ? `觀測 ${weather.observedAt}` : "無資料");
 }
 
-// True when an image is due: its version changed (by default: a new hour has
-// begun), or it is not showing.
-function imageDue(img, version = String(Math.floor(Date.now() / IMAGE_MS))) {
-  if (img.dataset.version === version && img.naturalWidth) return false;
-  img.dataset.version = version;
+// True when an image is due: a new hour has begun, or it is not showing.
+function imageDue(img) {
+  const hour = String(Math.floor(Date.now() / IMAGE_MS));
+  if (img.dataset.hour === hour && img.naturalWidth) return false;
+  img.dataset.hour = hour;
   return true;
 }
 
@@ -446,8 +446,8 @@ function renderWater(water) {
   renderCamera(water);
 }
 
-// The still saved with the hourly run. If there is none (the camera was out of the
-// server's reach, or on GitHub Pages), the browser loads the camera itself, hourly.
+// The browser loads the station camera's current still itself, hourly, and every
+// minute while it fails. The Worker cannot: the camera host does not answer Cloudflare.
 function renderCamera(water) {
   const img = $("waterShot");
   const show = (ok, label = "") => {
@@ -456,18 +456,13 @@ function renderCamera(water) {
     text("waterShotTime", label);
   };
   if (!water?.imageUrl) return show(false);
-  if (!imageDue(img, water.snapshotAt ?? undefined)) return;
-
-  const loadDirect = () => {
-    img.onload = () => show(true);
-    img.onerror = () => show(false);
-    img.src = `${water.imageUrl}${water.imageUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
+  if (!imageDue(img)) return;
+  img.onload = () => {
+    const at = new Date();
+    show(true, `截圖 ${fmtDay.format(at)} ${fmtTime.format(at)}`);
   };
-  if (!water.snapshotAt) return loadDirect();
-  const at = new Date(water.snapshotAt);
-  img.onload = () => show(true, `截圖 ${fmtDay.format(at)} ${fmtTime.format(at)}`);
-  img.onerror = loadDirect;
-  img.src = `./data/camera.jpg?t=${encodeURIComponent(water.snapshotAt)}`;
+  img.onerror = () => show(false);
+  img.src = `${water.imageUrl}${water.imageUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
 }
 
 // The official-style 水位剖面圖 (cross-section): gray banks framing a channel,

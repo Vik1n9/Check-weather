@@ -29,7 +29,6 @@ import {
   parseScwebReport,
   parseNcdrFeed,
   parseNcdrCap,
-  getCameraSnapshot,
   CWA_QUAKE_LIST_URL,
   SCWEB_HOME_URL,
   SCWEB_DETAIL_BASE,
@@ -410,24 +409,6 @@ test("index.html reloads until app.js has started, but not while the site is dow
   assert.deepEqual(await run(undefined, async () => { throw new Error("offline"); }), { reloads: 0, stopped: false });
   assert.deepEqual(await run(true, async () => ({ ok: true })), { reloads: 0, stopped: true });
   assert.match(await read("app.js"), /^window\.dashboardStarted = true;/m);
-});
-
-test("getCameraSnapshot accepts stills and rejects streams, errors and empty bodies", async (t) => {
-  const answer = (body, type, status = 200) =>
-    t.mock.method(globalThis, "fetch", async () => new Response(body, { status, headers: { "Content-Type": type } }));
-  answer("jpeg-bytes", "image/jpeg");
-  const shot = await getCameraSnapshot("https://camera.test/");
-  assert.equal(shot.type, "image/jpeg");
-  assert.equal(shot.body.byteLength, 10);
-  for (const [body, type, status] of [
-    ["x", "multipart/x-mixed-replace; boundary=f"],
-    ["<html>", "text/html"],
-    ["x", "image/jpeg", 503],
-    ["", "image/jpeg"],
-  ]) {
-    answer(body, type, status);
-    await assert.rejects(getCameraSnapshot("https://camera.test/"), /camera answered/);
-  }
 });
 
 const quakePath = "/V8/C/E/EQ/EQ115083-1221-172337.html"; // 2026-12-21 17:23:37 in Taipei
@@ -1452,6 +1433,7 @@ test("the hourly cron asks one group of sources per run and merges the results",
   assert.equal(summary.water.level, "0.74m");
   assert.equal(summary.weather.current.temperatureC, "19");
   assert.equal(JSON.parse(env.DATA.store.get("water-history.json")).length, 1);
+  assert.ok(!env.DATA.puts.includes("camera.jpg")); // the page loads the station photo itself
 
   summary = await run(34);
   assert.deepEqual(new Set(calls), new Set([CWA_WARN_CONTENT_URL, CWA_WARN_TOWN_URL, POWER_URL]));
