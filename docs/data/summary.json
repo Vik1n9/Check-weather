@@ -1,11 +1,11 @@
 {
   "weather": {
     "station": "農工中心",
-    "observedAt": "12/30 (三) 12:00",
+    "observedAt": "12/30 (三) 12:30",
     "current": {
       "temperatureC": "19",
-      "apparentTemperatureC": "20",
-      "humidityPercent": "92",
+      "apparentTemperatureC": "21",
+      "humidityPercent": "91",
       "hourlyRainMm": "0.0",
       "sunrise": "06:39",
       "sunset": "17:16"
@@ -167,7 +167,7 @@
   },
   "warnings": {
     "items": [],
-    "checkedAt": "2026-12-30T04:46:19.824Z",
+    "checkedAt": "2026-12-30T04:54:59.330Z",
     "source": "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js"
   },
   "power": {
@@ -179,14 +179,14 @@
     "publishedAt": "2026-12-30T04:40:00.000Z",
     "source": "https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json"
   },
-  "reservoir": null,
-  "generatedAt": "2026-12-30T04:46:26.748Z",
-  "generatedAtTaipei": "2026/12/30 12:46",
+  "generatedAt": "2026-12-30T04:55:07.654Z",
+  "generatedAtTaipei": "2026/12/30 12:55",
   "radar": {
-    "observedAt": "2026/12/30 12:30",
+    "observedAt": "2026/12/30 12:40",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
     "source": "https://www.cwa.gov.tw/Data/js/obs_img/Observe_radar.js"
-  }
+  },
+  "reservoir": null
 }
