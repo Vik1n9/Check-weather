@@ -13,7 +13,6 @@ import {
   getTodayRainProbability,
   getWarnings,
   getPower,
-  getReservoir,
   appendWaterHistory,
   computeTodayHighLow,
   parseTaipeiTime,
@@ -106,34 +105,19 @@ async function prefetchWater() {
 }
 
 // ---- All sources ----------------------------------------------------------
-const RESERVOIR_REFRESH_MS = (5 * 60 + 45) * 60_000; // 5 h 45 min; at most once in 6 hours
-
 // `previous` and `history` are the last stored results (or {} and []).
 export async function collect(previous = {}, history = []) {
-  const previousReservoir = previous.reservoir ?? null;
-  const reservoirCheckedAt = Date.parse(previousReservoir?.checkedAt ?? "");
-  const reservoirFresh = Number.isFinite(reservoirCheckedAt)
-    && Date.now() - reservoirCheckedAt < RESERVOIR_REFRESH_MS;
-  const reservoirTask = reservoirFresh
-    ? Promise.resolve(previousReservoir)
-    : getReservoir().then((reservoir) => ({
-      ...reservoir,
-      checkedAt: new Date(Date.now()).toISOString(),
-    }));
-
-  const [weatherR, waterR, warningsR, powerR, reservoirR] = await Promise.allSettled([
+  const [weatherR, waterR, warningsR, powerR] = await Promise.allSettled([
     prefetchWeather(),
     prefetchWater(),
     getWarnings(),
     getPower(),
-    reservoirTask,
   ]);
   for (const [name, r] of Object.entries({
     weather: weatherR,
     water: waterR,
     warnings: warningsR,
     power: powerR,
-    reservoir: reservoirR,
   }))
     if (r.status === "rejected") console.error(`[${name}] ${r.reason?.message}`);
 
@@ -151,13 +135,12 @@ export async function collect(previous = {}, history = []) {
     // Kept with its own checkedAt, so the page can tell "no warnings" from "stale".
     warnings: warningsR.status === "fulfilled" ? warningsR.value : previous.warnings ?? null,
     power: powerR.status === "fulfilled" ? powerR.value : previous.power ?? null,
-    reservoir: reservoirR.status === "fulfilled" ? reservoirR.value : previous.reservoir ?? null,
     generatedAt: new Date().toISOString(),
     generatedAtTaipei: taipeiClock(),
   };
   console.log(
     `weather: ${weatherR.status}, warnings: ${warningsR.status}, water: ${summary.water?.found ? "found" : "missing"}, ` +
-    `power: ${powerR.status}, reservoir: ${reservoirR.status}`,
+    `power: ${powerR.status}`,
   );
   return {
     summary,

@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { collect } from "./collect.mjs";
-import { getRadar } from "./sources.mjs";
+import { getRadar, getReservoir } from "./sources.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.join(__dirname, "..", "docs", "data");
@@ -50,14 +50,18 @@ async function prefetchRadar() {
 async function main() {
   await mkdir(dataDir, { recursive: true });
   const previous = await readJson(SUMMARY_JSON, {});
-  const [{ summary, history }, radar] = await Promise.all([
+  const [{ summary, history }, radar, reservoir] = await Promise.all([
     collect(previous, await readJson(HISTORY_JSON, [])),
     prefetchRadar().catch((error) => {
       console.error(`[radar] ${error.message}`);
       return previous.radar ?? null;
     }),
+    getReservoir().catch((error) => {
+      console.error(`[reservoir] ${error.message}`);
+      return previous.reservoir ?? null;
+    }),
   ]);
-  await writeFile(SUMMARY_JSON, JSON.stringify({ ...summary, radar }, null, 2));
+  await writeFile(SUMMARY_JSON, JSON.stringify({ ...summary, radar, reservoir }, null, 2));
   await writeFile(HISTORY_JSON, JSON.stringify(history));
   console.log(`Wrote ${SUMMARY_JSON} (water history: ${history.length})`);
 }

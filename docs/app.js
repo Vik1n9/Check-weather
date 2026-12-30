@@ -35,6 +35,7 @@ function ago(ms) {
 
 let data = null;
 let quakes = null;
+let lastReservoir = null;
 let loadError = "";
 
 // ---- Alert ----------------------------------------------------------------
@@ -376,6 +377,7 @@ function renderPowerAge(power, now) {
 function renderPower(power, now = Date.now()) {
   const usage = isNum(power?.usagePercent) ? Number(power.usagePercent) : null;
   const arc = $("powerArc");
+  arc.style.visibility = usage > 0 ? "" : "hidden"; // round line ends show a dot at zero length
   if (usage != null) {
     const clamped = Math.min(100, Math.max(0, usage));
     arc.style.stroke = powerColor(clamped);
@@ -462,9 +464,14 @@ async function load() {
   // On its own: an earthquake must show even if the other data fails.
   quakes = await getJson("./data/quakes.json").catch(() => quakes);
   const powerRequest = getJson("./data/power.json").catch(() => null);
+  const reservoirRequest = getJson("./data/reservoir.json").catch(() => undefined);
   try {
     data = await getJson("./data/summary.json");
     data.power = newerPower(await powerRequest, data.power);
+    // GitHub Pages has it in the summary. A failed request keeps what is on screen.
+    const reservoir = await reservoirRequest;
+    data.reservoir = reservoir ?? data.reservoir ?? (reservoir === undefined ? lastReservoir : null);
+    lastReservoir = data.reservoir;
     renderWeather(data.weather);
     renderWater(data.water);
     renderPower(data.power);

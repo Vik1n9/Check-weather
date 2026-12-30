@@ -349,5 +349,6 @@ export function buildData(selection, now, quakeAt = now) {
     },
     quakes: { items: quakes, checkedAt: quakesCheckedAt },
     power,
+    reservoir,
   };
 }

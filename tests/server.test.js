@@ -1341,47 +1341,50 @@ test("worker isolates power and quake failures and keeps the stored power", asyn
   assert.ok(env2.DATA.puts.includes("power.json"));
 });
 
-test("collect fetches the reservoir at most once in six hours and keeps checkedAt on failure", async (t) => {
-  clearFetchCache();
-  let now = Date.parse("2026-12-30T02:00:00Z");
-  t.mock.method(Date, "now", () => now);
-  t.mock.method(console, "error", () => {});
+test("a read refreshes the reservoir after six hours, and a failure waits 15 minutes", async (t) => {
+  t.mock.method(console, "log", () => {});
   t.mock.method(console, "warn", () => {});
-  let reservoirCalls = 0;
-  let reservoirFails = false;
+  let now = Date.parse("2026-12-30T04:00:00Z");
+  t.mock.method(Date, "now", () => now);
+  let calls = 0;
+  let fails = true;
   t.mock.method(globalThis, "fetch", async (url) => {
-    const link = String(url);
-    if (link === RESERVOIR_HOURLY_URL) {
-      reservoirCalls += 1;
-      if (reservoirFails) return new Response("", { status: 503 });
-      return new Response(JSON.stringify(RESERVOIR_HOURLY));
-    }
-    if (link === RESERVOIR_DAILY_URL) {
-      if (reservoirFails) return new Response("", { status: 503 });
-      return new Response(JSON.stringify(RESERVOIR_DAILY));
-    }
-    return new Response("", { status: 503 });
+    if (String(url) === RESERVOIR_HOURLY_URL) calls += 1;
+    if (fails) return new Response("[{", { status: 200 }); // cut off, as seen live
+    return new Response(JSON.stringify(String(url) === RESERVOIR_HOURLY_URL ? RESERVOIR_HOURLY : RESERVOIR_DAILY));
   });
+  const store = new Map();
+  const env = { DATA: {
+    getWithMetadata: async (key) => store.get(key) ?? { value: null, metadata: null },
+    put: async (key, value, { metadata }) => void store.set(key, { value, metadata }),
+  } };
+  const read = async (minutes) => {
+    now += minutes * 60_000;
+    clearFetchCache();
+    const waits = [];
+    const response = await worker.default.fetch(new Request("https://example.test/data/reservoir.json"), env, { waitUntil: (p) => waits.push(p) });
+    await Promise.all(waits);
+    return response;
+  };
 
-  const first = await collect({}, []);
-  assert.equal(reservoirCalls, 1);
-  assert.equal(first.summary.reservoir.checkedAt, new Date(now).toISOString());
-  assert.equal(first.summary.reservoir.percent, 100);
-  assert.equal(first.summary.power, null);
+  assert.equal((await read(0)).status, 404);
+  assert.equal(calls, 1);
+  assert.equal(await (await read(5)).json(), null); // no data yet, and no new try
+  assert.equal(calls, 1);
 
-  now += 60 * 60_000;
-  const second = await collect(first.summary, first.history);
-  assert.equal(reservoirCalls, 1);
-  assert.deepEqual(second.summary.reservoir, first.summary.reservoir);
+  fails = false;
+  await read(11);
+  assert.equal(calls, 2);
+  const good = await (await read(1)).json();
+  assert.equal(good.percent, 100);
+  await read(5 * 60);
+  assert.equal(calls, 2);
 
-  now += 5 * 60 * 60_000; // 6 hours after the first fetch
-  const third = await collect(second.summary, second.history);
-  assert.equal(reservoirCalls, 2);
-  assert.equal(third.summary.reservoir.checkedAt, new Date(now).toISOString());
-
-  reservoirFails = true;
-  now += 6 * 60 * 60_000;
-  const failed = await collect(third.summary, third.history);
-  assert.equal(reservoirCalls, 3);
-  assert.deepEqual(failed.summary.reservoir, third.summary.reservoir);
+  fails = true;
+  await read(60);
+  assert.equal(calls, 3);
+  assert.deepEqual(await (await read(1)).json(), good); // the last good value stays
+  assert.equal(calls, 3);
+  await read(15);
+  assert.equal(calls, 4);
 });
