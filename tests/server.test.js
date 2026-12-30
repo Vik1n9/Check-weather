@@ -689,7 +689,8 @@ test("getBackupWarnings reads five newest thunderstorm entries and warns on more
     return new Response("", { status: 503 });
   });
   const result = await getBackupWarnings(undefined, now);
-  assert.equal(result.items.length, 5);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].code, "W33");
   assert.ok(!calls.includes(urls[5]));
   assert.equal(calls.filter((url) => urls.includes(url)).length, 5);
   assert.ok(warns.some((message) => message.includes("6") && message.includes("5")));
@@ -699,6 +700,116 @@ test("getBackupWarnings throws when the active list fails", async (t) => {
   const now = Date.parse("2026-12-31T02:00:00Z");
   mockNcdrFetch(t, () => new Response("", { status: 503 }));
   await assert.rejects(getBackupWarnings(undefined, now), /Fetch failed 503/);
+});
+
+test("getBackupWarnings keeps one new item per kind with the latest validTo", async (t) => {
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  const firstUrl = "https://example.test/caps/thunder-1.cap";
+  const secondUrl = "https://example.test/caps/thunder-2.cap";
+  const base = (await ncdrFixture("thunderstorm.xml")).replace("新北市貢寮區", "桃園市中壢區");
+  const earlier = base.replace("2026-12-19T18:40:00+08:00", "2026-12-19T19:00:00+08:00");
+  const later = base.replace("2026-12-19T18:40:00+08:00", "2026-12-19T20:00:00+08:00");
+  mockNcdrFetch(t, (url) => {
+    if (url === NCDR_ACTIVE_URL)
+      return new Response(atomFeed([
+        { title: "雷雨", url: firstUrl, updated: "2026-12-31T02:00:00+08:00" },
+        { title: "雷雨", url: secondUrl, updated: "2026-12-31T01:59:00+08:00" },
+      ]));
+    if (url === firstUrl) return new Response(earlier);
+    if (url === secondUrl) return new Response(later);
+    return new Response("", { status: 503 });
+  });
+  const result = await getBackupWarnings(undefined, now);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].code, "W33");
+  assert.equal(result.items[0].validTo, "2026-12-19T12:00:00.000Z");
+});
+
+test("getBackupWarnings removes W25/W26 when a newer CAP no longer covers the area", async (t) => {
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  const windUrl = "https://example.test/caps/wind.cap";
+  const rainUrl = "https://example.test/caps/rain.cap";
+  const thunderUrl = "https://example.test/caps/thunder.cap";
+  const wind = await ncdrFixture("wind.xml");
+  const rain = await ncdrFixture("rain.xml");
+  const thunder = await ncdrFixture("thunderstorm.xml");
+  mockNcdrFetch(t, (url) => {
+    if (url === NCDR_ACTIVE_URL)
+      return new Response(atomFeed([
+        { title: "強風", url: windUrl, updated: "2026-12-31T02:00:00+08:00" },
+        { title: "降雨", url: rainUrl, updated: "2026-12-31T01:30:00+08:00" },
+        { title: "雷雨", url: thunderUrl, updated: "2026-12-31T01:00:00+08:00" },
+      ]));
+    if (url === windUrl) return new Response(wind);
+    if (url === rainUrl) return new Response(rain);
+    if (url === thunderUrl) return new Response(thunder);
+    return new Response("", { status: 503 });
+  });
+  const validTo = new Date(now + 3600_000).toISOString();
+  const previous = {
+    items: [
+      { code: "W25-1", name: "old wind", area: "中壢區", severe: true,
+        issuedAt: "2026-12-30T10:00:00.000Z", validTo, backup: true },
+      { code: "W26-1", name: "old rain", area: "中壢區", severe: false,
+        issuedAt: "2026-12-23T18:00:00.000Z", validTo, backup: true },
+      { code: "W33", name: "old thunder", area: "中壢區", severe: true,
+        issuedAt: "2026-12-19T01:00:00.000Z", validTo, backup: true },
+    ],
+    checkedAt: "2026-12-31T00:30:00.000Z",
+  };
+  const result = await getBackupWarnings(previous, now);
+  assert.ok(!result.items.some((item) => item.code === "W25-1"));
+  assert.ok(!result.items.some((item) => item.code === "W26-1"));
+  assert.ok(result.items.some((item) => item.code === "W33")); // new rule does not apply to W33
+
+  clearFetchCache();
+  const missingIssue = {
+    ...previous,
+    items: [{ ...previous.items[0], issuedAt: null }],
+  };
+  const second = await getBackupWarnings(missingIssue, now);
+  assert.ok(!second.items.some((item) => item.code === "W25-1"));
+});
+
+test("getBackupWarnings keeps a previous warning when the newest CAP file fails", async (t) => {
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  const windUrl = "https://example.test/caps/wind.cap";
+  const { warns } = mockNcdrFetch(t, (url) => {
+    if (url === NCDR_ACTIVE_URL) return new Response(atomFeed([{ title: "強風", url: windUrl }]));
+    return new Response("", { status: 503 });
+  });
+  const previous = {
+    items: [{ code: "W25-1", name: "old wind", area: "中壢區", severe: true,
+      issuedAt: "2026-12-30T10:00:00.000Z", validTo: new Date(now + 3600_000).toISOString(), backup: true }],
+    checkedAt: "2026-12-31T00:30:00.000Z",
+  };
+  const result = await getBackupWarnings(previous, now);
+  assert.ok(warns.some((message) => message.includes(windUrl)));
+  assert.deepEqual(result.items.map((item) => item.code), ["W25-1"]);
+});
+
+test("getBackupWarnings keeps a previous warning when the non-covering CAP is not newer", async (t) => {
+  const now = Date.parse("2026-12-31T02:00:00Z");
+  const windUrl = "https://example.test/caps/wind.cap";
+  const wind = await ncdrFixture("wind.xml"); // effective 2026-12-30T14:54:00Z, does not cover 中壢
+  mockNcdrFetch(t, (url) => {
+    if (url === NCDR_ACTIVE_URL) return new Response(atomFeed([{ title: "強風", url: windUrl }]));
+    if (url === windUrl) return new Response(wind);
+    return new Response("", { status: 503 });
+  });
+  const previous = {
+    items: [{ code: "W25-1", name: "old wind", area: "中壢區", severe: true,
+      issuedAt: "2026-12-30T15:00:00.000Z", validTo: new Date(now + 3600_000).toISOString(), backup: true }],
+    checkedAt: "2026-12-31T00:30:00.000Z",
+  };
+  assert.deepEqual((await getBackupWarnings(previous, now)).items.map((item) => item.code), ["W25-1"]);
+
+  clearFetchCache();
+  const equalIssue = {
+    ...previous,
+    items: [{ ...previous.items[0], issuedAt: "2026-12-30T14:54:00.000Z" }],
+  };
+  assert.deepEqual((await getBackupWarnings(equalIssue, now)).items.map((item) => item.code), ["W25-1"]);
 });
 
 test("collect uses the NCDR warning backup only when getWarnings fails", async (t) => {

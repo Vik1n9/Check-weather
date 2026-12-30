@@ -1287,11 +1287,21 @@ export async function getBackupWarnings(previous, now = Date.now()) {
     console.warn(`[warnings] NCDR 雷雨 has ${counts["雷雨"]} entries; reading the 5 newest`);
 
   const newItems = [];
+  const newestCap = new Map();
   const capCancelledKinds = new Set();
   for (const { entry, kind } of selected) {
     try {
       const alert = parseNcdrCapAlert(await fetchNcdr(entry.url));
-      if (entry === newestByKind.get(kind) && alert.cancelled) capCancelledKinds.add(kind);
+      if (entry === newestByKind.get(kind)) {
+        if (alert.cancelled) capCancelledKinds.add(kind);
+        const effectiveTimes = alert.infos
+          .map((info) => Date.parse(info.effective))
+          .filter(Number.isFinite);
+        newestCap.set(kind, {
+          covers: alert.infos.some((info) => coversWarningArea(info, entry.title)),
+          effectiveAt: effectiveTimes.length ? Math.max(...effectiveTimes) : null,
+        });
+      }
       const item = entry.msgType === "Cancel" ? null : warningFromCapAlert(alert);
       if (item) newItems.push(item);
     } catch (error) {
@@ -1299,17 +1309,40 @@ export async function getBackupWarnings(previous, now = Date.now()) {
     }
   }
 
+  // Keep only the newest (latest validTo) new item for each kind.
+  const latestByKind = new Map();
+  for (const item of newItems) {
+    const kind = warningKind(item.code);
+    const current = latestByKind.get(kind);
+    if (!current) {
+      latestByKind.set(kind, item);
+      continue;
+    }
+    const validTo = Date.parse(item.validTo ?? "");
+    const currentValidTo = Date.parse(current.validTo ?? "");
+    if (Number.isFinite(validTo) && (!Number.isFinite(currentValidTo) || validTo > currentValidTo))
+      latestByKind.set(kind, item);
+  }
+  const freshItems = [...latestByKind.values()];
+
   const cancelledKinds = new Set(capCancelledKinds);
   for (const [kind, entry] of newestByKind)
     if (entry.msgType === "Cancel") cancelledKinds.add(kind);
 
-  const items = [...newItems];
-  const newKinds = new Set(newItems.map((item) => warningKind(item.code)));
+  const items = [...freshItems];
+  const newKinds = new Set(freshItems.map((item) => warningKind(item.code)));
   for (const old of previous?.items ?? []) {
     const kind = warningKind(old.code);
     if (newKinds.has(kind)) continue;
     if (cancelledKinds.has(kind)) continue;
     if (old.backup === true && !newestByKind.has(kind)) continue;
+    if ((kind === "W25" || kind === "W26") && newestByKind.has(kind)) {
+      const cap = newestCap.get(kind);
+      if (cap && !cap.covers && cap.effectiveAt != null) {
+        const issued = Date.parse(old.issuedAt);
+        if (!Number.isFinite(issued) || cap.effectiveAt > issued) continue;
+      }
+    }
     if (old.validTo && Date.parse(old.validTo) < at) continue;
     if (old.validTo == null) {
       const issued = Date.parse(old.issuedAt);
@@ -1318,7 +1351,7 @@ export async function getBackupWarnings(previous, now = Date.now()) {
     items.push(old);
   }
 
-  if (!previous && !newItems.length) throw new Error("NCDR 備援沒有可用的警特報");
+  if (!previous && !freshItems.length) throw new Error("NCDR 備援沒有可用的警特報");
   const result = { ...(previous ?? {}), items, backupAt: new Date(at).toISOString() };
   if (!previous) result.checkedAt = null;
   return result;
