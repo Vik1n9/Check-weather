@@ -1,37 +1,22 @@
 {
   "weather": {
     "station": "農工中心",
-    "observedAt": "12/31 (四) 08:00",
-    "observedAtIso": "2026-12-31T00:00:00.000Z",
+    "observedAt": "12/31 (四) 15:00",
+    "observedAtIso": "2026-12-31T07:00:00.000Z",
     "current": {
-      "temperatureC": "17",
-      "apparentTemperatureC": "18",
-      "humidityPercent": "93",
+      "temperatureC": "22",
+      "apparentTemperatureC": "23",
+      "humidityPercent": "74",
       "hourlyRainMm": "0.0",
       "sunrise": "06:40",
       "sunset": "17:16"
     },
     "today": {
       "highC": 22,
-      "lowC": 15,
+      "lowC": 16,
       "rainProbabilityPercent": 80
     },
     "rainSlots": [
-      {
-        "start": "2026-12-31T00:00:00.000Z",
-        "end": "2026-12-31T01:00:00.000Z",
-        "pop": 20
-      },
-      {
-        "start": "2026-12-31T01:00:00.000Z",
-        "end": "2026-12-31T04:00:00.000Z",
-        "pop": 10
-      },
-      {
-        "start": "2026-12-31T04:00:00.000Z",
-        "end": "2026-12-31T07:00:00.000Z",
-        "pop": 10
-      },
       {
         "start": "2026-12-31T07:00:00.000Z",
         "end": "2026-12-31T10:00:00.000Z",
@@ -90,7 +75,7 @@
       {
         "start": "2027-01-01T16:00:00.000Z",
         "end": "2027-01-01T19:00:00.000Z",
-        "pop": 40
+        "pop": 20
       },
       {
         "start": "2027-01-01T19:00:00.000Z",
@@ -100,7 +85,7 @@
       {
         "start": "2027-01-01T22:00:00.000Z",
         "end": "2027-01-02T01:00:00.000Z",
-        "pop": 60
+        "pop": 20
       },
       {
         "start": "2027-01-02T01:00:00.000Z",
@@ -141,31 +126,46 @@
         "start": "2027-01-02T22:00:00.000Z",
         "end": "2027-01-03T01:00:00.000Z",
         "pop": 10
+      },
+      {
+        "start": "2027-01-03T01:00:00.000Z",
+        "end": "2027-01-03T04:00:00.000Z",
+        "pop": 10
+      },
+      {
+        "start": "2027-01-03T04:00:00.000Z",
+        "end": "2027-01-03T07:00:00.000Z",
+        "pop": 10
+      },
+      {
+        "start": "2027-01-03T07:00:00.000Z",
+        "end": "2027-01-03T10:00:00.000Z",
+        "pop": 20
       }
     ],
-    "forecastAt": "2026-12-31T00:30:11.862Z",
+    "forecastAt": "2026-12-31T07:59:45.930Z",
     "source": "https://www.cwa.gov.tw/V8/C/L/AgriM/MOD/3hr/M024_3hr_PC.html"
   },
   "water": {
     "found": true,
     "station": "新街橋",
     "stream": "新街溪",
-    "level": "0.73m",
+    "level": "0.74m",
     "bankHeight": "3.88m",
-    "observedAt": "2026-12-31 08:20:00",
-    "observedAtIso": "2026-12-31T00:20:00.000Z",
+    "observedAt": "2026-12-31 15:50:00",
+    "observedAtIso": "2026-12-31T07:50:00.000Z",
     "lat": "24.9628",
     "lon": "121.23013",
     "imageUrl": "https://video3.wrbtycg.tw/node/image/6a183cd6-4b89-42e2-8bbf-6272fdbb8acb?live=1",
     "chart": {
       "station": "新街橋",
-      "absoluteHeightM": 124.62,
-      "currentLevelM": 0.73,
+      "absoluteHeightM": 124.63,
+      "currentLevelM": 0.74,
       "leftBankM": 4.25,
       "rightBankM": 3.88,
       "redAlertM": 2.88,
       "yellowAlertM": 2.38,
-      "observedAt": "2026-12-31 08:20:00",
+      "observedAt": "2026-12-31 15:50:00",
       "found": true,
       "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
     },
@@ -173,32 +173,23 @@
     "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
   },
   "warnings": {
-    "items": [
-      {
-        "code": "W27",
-        "name": "濃霧特報",
-        "area": "中壢區",
-        "severe": false,
-        "issuedAt": "2026-12-30T21:05:00.000Z",
-        "validTo": "2026-12-31T01:00:00.000Z"
-      }
-    ],
-    "checkedAt": "2026-12-31T00:30:11.550Z",
+    "items": [],
+    "checkedAt": "2026-12-31T07:59:45.475Z",
     "source": "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js"
   },
   "power": {
-    "load": 2797.8,
-    "usagePercent": 77,
+    "load": 2952.5,
+    "usagePercent": 80,
     "peakLoad": 3080,
     "reserve": 720.5,
     "reservePercent": 23.39,
-    "publishedAt": "2026-12-31T00:20:00.000Z",
+    "publishedAt": "2026-12-31T07:50:00.000Z",
     "source": "https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json"
   },
-  "generatedAt": "2026-12-31T00:30:12.221Z",
-  "generatedAtTaipei": "2026/12/31 08:30",
+  "generatedAt": "2026-12-31T07:59:46.300Z",
+  "generatedAtTaipei": "2026/12/31 15:59",
   "radar": {
-    "observedAt": "2026/12/31 08:20",
+    "observedAt": "2026/12/31 15:50",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
