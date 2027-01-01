@@ -1,41 +1,26 @@
 {
   "weather": {
     "station": "農工中心",
-    "observedAt": "01/01 (五) 11:30",
-    "observedAtIso": "2027-01-01T03:30:00.000Z",
+    "observedAt": "01/01 (五) 20:30",
+    "observedAtIso": "2027-01-01T12:30:00.000Z",
     "current": {
-      "temperatureC": "12",
-      "apparentTemperatureC": "10",
-      "humidityPercent": "69",
+      "temperatureC": "11",
+      "apparentTemperatureC": "9",
+      "humidityPercent": "75",
       "hourlyRainMm": "0.0",
       "sunrise": "06:40",
       "sunset": "17:17"
     },
     "today": {
-      "highC": 13,
-      "lowC": 12,
-      "rainProbabilityPercent": 30
+      "highC": 12,
+      "lowC": 11,
+      "rainProbabilityPercent": 20
     },
     "rainSlots": [
       {
-        "start": "2027-01-01T03:00:00.000Z",
-        "end": "2027-01-01T04:00:00.000Z",
-        "pop": 30
-      },
-      {
-        "start": "2027-01-01T04:00:00.000Z",
-        "end": "2027-01-01T07:00:00.000Z",
-        "pop": 20
-      },
-      {
-        "start": "2027-01-01T07:00:00.000Z",
-        "end": "2027-01-01T10:00:00.000Z",
-        "pop": 20
-      },
-      {
-        "start": "2027-01-01T10:00:00.000Z",
+        "start": "2027-01-01T12:00:00.000Z",
         "end": "2027-01-01T13:00:00.000Z",
-        "pop": 20
+        "pop": 10
       },
       {
         "start": "2027-01-01T13:00:00.000Z",
@@ -50,12 +35,12 @@
       {
         "start": "2027-01-01T19:00:00.000Z",
         "end": "2027-01-01T22:00:00.000Z",
-        "pop": 60
+        "pop": 20
       },
       {
         "start": "2027-01-01T22:00:00.000Z",
         "end": "2027-01-02T01:00:00.000Z",
-        "pop": 30
+        "pop": 50
       },
       {
         "start": "2027-01-02T01:00:00.000Z",
@@ -75,7 +60,7 @@
       {
         "start": "2027-01-02T10:00:00.000Z",
         "end": "2027-01-02T13:00:00.000Z",
-        "pop": 10
+        "pop": 20
       },
       {
         "start": "2027-01-02T13:00:00.000Z",
@@ -90,7 +75,7 @@
       {
         "start": "2027-01-02T19:00:00.000Z",
         "end": "2027-01-02T22:00:00.000Z",
-        "pop": 10
+        "pop": 0
       },
       {
         "start": "2027-01-02T22:00:00.000Z",
@@ -105,62 +90,82 @@
       {
         "start": "2027-01-03T04:00:00.000Z",
         "end": "2027-01-03T07:00:00.000Z",
-        "pop": 10
+        "pop": 20
       },
       {
         "start": "2027-01-03T07:00:00.000Z",
         "end": "2027-01-03T10:00:00.000Z",
-        "pop": 20
+        "pop": 10
       },
       {
         "start": "2027-01-03T10:00:00.000Z",
         "end": "2027-01-03T13:00:00.000Z",
-        "pop": 20
+        "pop": 10
       },
       {
         "start": "2027-01-03T13:00:00.000Z",
         "end": "2027-01-03T16:00:00.000Z",
-        "pop": 20
+        "pop": 0
       },
       {
         "start": "2027-01-03T16:00:00.000Z",
         "end": "2027-01-03T19:00:00.000Z",
-        "pop": 20
+        "pop": 0
       },
       {
         "start": "2027-01-03T19:00:00.000Z",
         "end": "2027-01-03T22:00:00.000Z",
-        "pop": 10
+        "pop": 0
       },
       {
         "start": "2027-01-03T22:00:00.000Z",
         "end": "2027-01-04T01:00:00.000Z",
+        "pop": 0
+      },
+      {
+        "start": "2027-01-04T01:00:00.000Z",
+        "end": "2027-01-04T04:00:00.000Z",
+        "pop": 0
+      },
+      {
+        "start": "2027-01-04T04:00:00.000Z",
+        "end": "2027-01-04T07:00:00.000Z",
+        "pop": 0
+      },
+      {
+        "start": "2027-01-04T07:00:00.000Z",
+        "end": "2027-01-04T10:00:00.000Z",
+        "pop": 0
+      },
+      {
+        "start": "2027-01-04T10:00:00.000Z",
+        "end": "2027-01-04T13:00:00.000Z",
         "pop": 10
       }
     ],
-    "forecastAt": "2027-01-01T03:50:52.385Z",
+    "forecastAt": "2027-01-01T12:55:02.381Z",
     "source": "https://www.cwa.gov.tw/V8/C/L/AgriM/MOD/3hr/M024_3hr_PC.html"
   },
   "water": {
     "found": true,
     "station": "新街橋",
     "stream": "新街溪",
-    "level": "0.73m",
+    "level": "0.72m",
     "bankHeight": "3.88m",
-    "observedAt": "2027-01-01 11:40:00",
-    "observedAtIso": "2027-01-01T03:40:00.000Z",
+    "observedAt": "2027-01-01 20:40:00",
+    "observedAtIso": "2027-01-01T12:40:00.000Z",
     "lat": "24.9628",
     "lon": "121.23013",
     "imageUrl": "https://video3.wrbtycg.tw/node/image/6a183cd6-4b89-42e2-8bbf-6272fdbb8acb?live=1",
     "chart": {
       "station": "新街橋",
-      "absoluteHeightM": 124.62,
-      "currentLevelM": 0.73,
+      "absoluteHeightM": 124.61,
+      "currentLevelM": 0.72,
       "leftBankM": 4.25,
       "rightBankM": 3.88,
       "redAlertM": 2.88,
       "yellowAlertM": 2.38,
-      "observedAt": "2027-01-01 11:40:00",
+      "observedAt": "2027-01-01 20:40:00",
       "found": true,
       "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
     },
@@ -169,22 +174,22 @@
   },
   "warnings": {
     "items": [],
-    "checkedAt": "2027-01-01T03:50:52.224Z",
+    "checkedAt": "2027-01-01T12:55:01.943Z",
     "source": "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js"
   },
   "power": {
-    "load": 2597.6,
-    "usagePercent": 65,
+    "load": 2771.8,
+    "usagePercent": 83,
     "peakLoad": 2830,
     "reserve": 490.6,
     "reservePercent": 17.34,
-    "publishedAt": "2027-01-01T03:40:00.000Z",
+    "publishedAt": "2027-01-01T12:40:00.000Z",
     "source": "https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json"
   },
-  "generatedAt": "2027-01-01T03:50:52.811Z",
-  "generatedAtTaipei": "2027/01/01 11:50",
+  "generatedAt": "2027-01-01T12:55:02.971Z",
+  "generatedAtTaipei": "2027/01/01 20:55",
   "radar": {
-    "observedAt": "2027/01/01 11:40",
+    "observedAt": "2027/01/01 20:40",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
