@@ -138,7 +138,7 @@
         "pop": 40
       }
     ],
-    "forecastAt": "2027-01-02T16:23:29.169Z",
+    "forecastAt": "2027-01-02T16:30:08.148Z",
     "source": "https://www.cwa.gov.tw/V8/C/L/AgriM/MOD/3hr/M024_3hr_PC.html"
   },
   "water": {
@@ -151,7 +151,7 @@
     "observedAtIso": "2027-01-02T16:20:00.000Z",
     "lat": "24.9628",
     "lon": "121.23013",
-    "imageUrl": "https://video3.wrbtycg.tw/node/image/6a183cd6-4b89-42e2-8bbf-6272fdbb8acb?live=1",
+    "imageUrl": null,
     "chart": {
       "station": "新街橋",
       "absoluteHeightM": 124.61,
@@ -178,22 +178,22 @@
         "validTo": "2027-01-03T05:00:00.000Z"
       }
     ],
-    "checkedAt": "2027-01-02T16:23:28.963Z",
+    "checkedAt": "2027-01-02T16:30:07.731Z",
     "source": "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js"
   },
   "power": {
-    "load": 2511.1,
+    "load": 2526.2,
     "usagePercent": 76,
     "peakLoad": 2860,
     "reserve": 337,
     "reservePercent": 11.78,
-    "publishedAt": "2027-01-02T16:10:00.000Z",
+    "publishedAt": "2027-01-02T16:20:00.000Z",
     "source": "https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json"
   },
-  "generatedAt": "2027-01-02T16:23:29.709Z",
-  "generatedAtTaipei": "2027/01/03 00:23",
+  "generatedAt": "2027-01-02T16:30:08.946Z",
+  "generatedAtTaipei": "2027/01/03 00:30",
   "radar": {
-    "observedAt": "2027/01/03 00:10",
+    "observedAt": "2027/01/03 00:20",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
