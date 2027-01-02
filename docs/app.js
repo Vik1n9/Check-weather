@@ -22,7 +22,24 @@ const RESERVOIR_LATE_MS = 12 * 3600_000;
 const SATELLITE_URL = "https://www.cwa.gov.tw/Data/satellite/TWI_IR1_CR_800/TWI_IR1_CR_800.jpg";
 const RADAR_URL = "https://www.cwa.gov.tw/Data/radar/CV1_TW_1000.png";
 
-const $ = (id) => document.getElementById(id);
+// While a deployment spreads, this file can arrive with the older index.html, which
+// lacks the newest elements. The self-update below cannot see that, so reload until
+// both match; only while the site answers, as an outage must not replace the page.
+const HTML_RETRY_MS = 10_000;
+let htmlRetry = null;
+function reloadForHtml() {
+  htmlRetry ??= setInterval(async () => {
+    const page = await fetch(location.href, { cache: "no-store" }).catch(() => null);
+    if (page?.ok) location.reload();
+  }, HTML_RETRY_MS);
+}
+
+const $ = (id) => {
+  const element = document.getElementById(id);
+  if (element) return element;
+  reloadForHtml();
+  throw new Error(`index.html has no #${id}`);
+};
 const text = (id, value) => { $(id).textContent = value; };
 const isNum = (v) => v != null && v !== "" && Number.isFinite(Number(v));
 const withUnit = (v, unit) => (isNum(v) ? `${Number(v)}${unit}` : "--");

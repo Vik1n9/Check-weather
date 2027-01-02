@@ -949,6 +949,36 @@ test("index.html reloads until app.js has started, but not while the site is dow
   assert.match(await read("app.js"), /^window\.dashboardStarted = true;/m);
 });
 
+test("app.js reloads the page when index.html lacks an element, but not while the site is down", async () => {
+  const source = await readFile(new URL("../docs/app.js", import.meta.url), "utf-8");
+  const body = source.match(/const HTML_RETRY_MS[\s\S]*?\nconst \$ = [\s\S]*?\n\};/)[0];
+  let check, timers = 0, reloads = 0, answer = { ok: false };
+  const $ = new Function("document", "location", "fetch", "setInterval", `${body}\nreturn $;`)(
+    { getElementById: (id) => (id === "here" ? { id } : null) },
+    { href: "https://example.test/", reload: () => { reloads += 1; } },
+    async () => answer,
+    (callback) => { check = callback; timers += 1; return 1; },
+  );
+  assert.equal($("here").id, "here");
+  assert.equal(timers, 0);
+  assert.throws(() => $("gone"), /no #gone/);
+  assert.throws(() => $("gone"), /no #gone/);
+  assert.equal(timers, 1);
+  await check();
+  assert.equal(reloads, 0);
+  answer = { ok: true };
+  await check();
+  assert.equal(reloads, 1);
+});
+
+test("index.html has every element app.js asks for, so that it never reloads for a typing error", async () => {
+  const read = (file) => readFile(new URL(`../docs/${file}`, import.meta.url), "utf-8");
+  const [source, html] = [await read("app.js"), await read("index.html")];
+  const ids = [...source.matchAll(/(?:\$|\btext|\brenderTemp|\brenderTime)\("(\w+)"/g)].map((match) => match[1]);
+  assert.ok(ids.includes("clockSun") && ids.length > 40);
+  assert.deepEqual([...new Set(ids)].filter((id) => !html.includes(`id="${id}"`)), []);
+});
+
 test("warningsLate is true when warnings exist but checkedAt is missing or invalid", async () => {
   const source = await readFile(new URL("../docs/app.js", import.meta.url), "utf-8");
   const body = source.match(/\nfunction dataHealth\(now\) \{[\s\S]*?\n\}/)?.[0];
