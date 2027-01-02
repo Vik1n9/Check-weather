@@ -107,7 +107,8 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
   剖面圖改用 `TARGET_STATION_SURVEY` 的固定值（海拔高 = 123.893 m + 水位）；測站若重新測量需手動更新。
 - **水位紀錄**：每小時把水位讀值累加到 `water-history.json`（保留 30 天；不隨 10 分鐘更新寫入，以節省 KV 寫入次數）。頁面已不顯示累積水位圖。
 - **台電負載**：[台電開放資料](https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json)，每 10 分鐘更新，
-  約在標示時間後 4 分鐘上線；Worker 在每小時 5、15、…、55 分抓取，存為 `power.json`。
+  約在標示時間後 4 分鐘上線；Worker 在每小時 5、15、…、55 分抓取，
+  與地震資料合併寫入 `quakes.json`。舊的 `power.json` 不再寫入，只在 `quakes.json` 還沒有電力資料時讀取。
   儀表顏色依使用率漸變：80% 以下綠、91% 黃、95% 以上紅（`docs/gauge-color.js`）。
 - **石門水庫**：[水利署水庫水情](https://data.gov.tw/dataset/45501)，來源每小時一筆、約延遲 1.5 小時；水位變動緩慢，故每 6 小時抓一次。
   由**頁面直接向水利署讀取**並存在瀏覽器，失敗時保留上一筆，15 分鐘後再試。不經 Worker，因為來源常拒絕或中斷
@@ -127,11 +128,13 @@ Windows 顯示比例不影響排版；直向視窗（手機）改為單欄捲動
 
 | 項目 | 每天 | 上限 |
 |---|---|---|
-| KV 寫入 | 約 792 次：地震 288、台電 144、新街溪 144、警特報 144、氣象 24、水位紀錄 24、備援檢查約 24 | [1,000](https://developers.cloudflare.com/kv/platform/limits/) |
+| KV 寫入 | 約 432 次：地震＋台電 144、新街溪 144、警特報 72、氣象 24、水位紀錄 24、備援檢查約 24 | [1,000](https://developers.cloudflare.com/kv/platform/limits/) |
 | KV 讀取 | 約 5,100 次 | 100,000 |
 | Worker 請求 | 約 4,350 次 | [100,000](https://developers.cloudflare.com/workers/platform/limits/) |
 
 上限以整個 Cloudflare 帳號計。縮短更新間隔前先重算 KV 寫入次數。
+所有寫入都經過 `worker/kv.js` 的 `putIfChanged`：內容（不含檢查時間）沒變就不寫。看板以 `checkedAt` 判斷是否停止更新，
+所以沒變時地震仍每 15 分鐘、水位與警特報每 20 分鐘寫一次；這兩個間隔要短於 `docs/app.js` 的過期門檻。
 免費方案每次執行的運算時間上限為 [10 毫秒](https://developers.cloudflare.com/workers/platform/limits/)，整個帳號最多 5 個排程。
 2026-12-30 紀錄：一次抓完所有來源需 13–34 毫秒，所以分開抓：氣象在 30 分，新街溪在個位數 2 分，警特報在個位數 4 分。
 全部寫在同一個 cron 式子，只算一個排程（`worker/index.js` 的 `stepAt`）。新增來源時放進最輕的一次，並查 log 的 `cpuTimeMs`。

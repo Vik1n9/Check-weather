@@ -76,13 +76,8 @@ async function prefetchWater() {
   const chart = chartR.status === "fulfilled" && chartR.value.found ? chartR.value : open.chart ?? null;
 
   if (!river.found && !poi.found && !open.found && !chart) {
-    return {
-      found: false,
-      station: TARGET_STATION,
-      source: river.source || poi.source || open.source,
-      liveUrl: RIVER_URL,
-      note: `來源頁暫無「${TARGET_STATION}」水位資料。`,
-    };
+    // An error, so that collect() keeps the last reading. The page marks it once it is old.
+    throw new Error(`no source has a level for ${TARGET_STATION}`);
   }
   return {
     found: true,
@@ -139,6 +134,7 @@ export async function collect(previous = {}, history = [], parts = Object.keys(S
   if (weatherR.status === "fulfilled" && !weather.rainSlots) {
     weather.rainSlots = previous.weather?.rainSlots ?? null;
     weather.forecastAt = previous.weather?.forecastAt ?? null;
+    weather.today.rainProbabilityPercent ??= previous.weather?.today?.rainProbabilityPercent ?? null;
   }
 
   const summary = {
@@ -155,7 +151,7 @@ export async function collect(previous = {}, history = [], parts = Object.keys(S
     generatedAtTaipei: taipeiClock(),
   };
   console.log(parts.map((name) =>
-    `${name}: ${name === "water" ? (summary.water?.found ? "found" : "missing") : results[name].status}`).join(", "));
+    `${name}: ${results[name].status}`).join(", "));
   return {
     summary,
     history: appendWaterHistory(
