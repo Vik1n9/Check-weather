@@ -138,7 +138,7 @@
         "pop": 40
       }
     ],
-    "forecastAt": "2027-01-02T16:30:08.148Z",
+    "forecastAt": "2027-01-02T16:41:00.969Z",
     "source": "https://www.cwa.gov.tw/V8/C/L/AgriM/MOD/3hr/M024_3hr_PC.html"
   },
   "water": {
@@ -147,8 +147,8 @@
     "stream": "新街溪",
     "level": "0.72m",
     "bankHeight": "3.88m",
-    "observedAt": "2027-01-03 00:20:00",
-    "observedAtIso": "2027-01-02T16:20:00.000Z",
+    "observedAt": "2027-01-03 00:30:00",
+    "observedAtIso": "2027-01-02T16:30:00.000Z",
     "lat": "24.9628",
     "lon": "121.23013",
     "imageUrl": null,
@@ -160,7 +160,7 @@
       "rightBankM": 3.88,
       "redAlertM": 2.88,
       "yellowAlertM": 2.38,
-      "observedAt": "2027-01-03 00:20:00",
+      "observedAt": "2027-01-03 00:30:00",
       "found": true,
       "source": "https://opendata.tycg.gov.tw/api/dataset/eade228b-9206-4497-9b8d-2ce88f5f3d22/resource/7fe24929-eedd-466c-89ae-6fc0b22b1467/download"
     },
@@ -178,22 +178,22 @@
         "validTo": "2027-01-03T05:00:00.000Z"
       }
     ],
-    "checkedAt": "2027-01-02T16:30:07.731Z",
+    "checkedAt": "2027-01-02T16:41:00.771Z",
     "source": "https://www.cwa.gov.tw/Data/js/warn/Warning_Content.js"
   },
   "power": {
-    "load": 2526.2,
-    "usagePercent": 76,
+    "load": 2496,
+    "usagePercent": 75,
     "peakLoad": 2860,
     "reserve": 337,
     "reservePercent": 11.78,
-    "publishedAt": "2027-01-02T16:20:00.000Z",
+    "publishedAt": "2027-01-02T16:30:00.000Z",
     "source": "https://service.taipower.com.tw/data/opendata/apply/file/d006020/001.json"
   },
-  "generatedAt": "2027-01-02T16:30:08.946Z",
-  "generatedAtTaipei": "2027/01/03 00:30",
+  "generatedAt": "2027-01-02T16:41:01.459Z",
+  "generatedAtTaipei": "2027/01/03 00:41",
   "radar": {
-    "observedAt": "2027/01/03 00:20",
+    "observedAt": "2027/01/03 00:30",
     "caption": "無地形，臺灣鄰近區域，靜止圖",
     "imageFile": "radar.png",
     "imageUrl": null,
