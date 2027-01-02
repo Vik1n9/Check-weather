@@ -414,6 +414,7 @@ function renderWeather(weather) {
   renderTemp("currentAt", current.apparentTemperatureC);
   text("currentRh", withUnit(current.humidityPercent, "%"));
   text("currentRain", withUnit(current.hourlyRainMm, " mm"));
+  text("clockSun", current.sunrise && current.sunset ? `日出 ${current.sunrise}　日落 ${current.sunset}` : "");
 }
 
 function renderWeatherAge(weather, now) {
