@@ -213,9 +213,13 @@ h1 { font-size: 0.38rem; line-height: 1.05; white-space: nowrap; }
 .alert-icon { flex: none; width: 0.46rem; height: 0.46rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 body[data-level="normal"] .alert-icon { display: none; }
 
-.clock { flex: none; text-align: right; }
+.clock { position: relative; flex: none; text-align: right; }
 .clock strong { display: block; font-size: 0.52rem; line-height: 1; }
 .clock span { display: block; margin-top: 0.01rem; font-size: 0.2rem; line-height: 1.1; color: var(--on-bg-muted); }
+
+/* Beside the alert title, which leaves room for it; the detail line keeps the full width. */
+#clockSun { position: absolute; top: 100%; right: 0; white-space: nowrap; }
+#alertTitle { padding-right: 2.5rem; }
 
 /* ---- Cards ---- */
 .card {
@@ -542,6 +546,7 @@ h2 small { margin-left: 0.08rem; font-size: 0.18rem; font-weight: 400; color: va
   .topbar { order: -2; display: flex; flex-direction: column; align-items: stretch; gap: 0.08rem; }
   .top-row { align-items: flex-start; }
   .clock { display: none; }
+  #alertTitle { padding-right: 0; }
   .alert { justify-content: flex-start; }
   .alert strong, .alert span { white-space: normal; }
   .card { flex: none; width: 100%; }
