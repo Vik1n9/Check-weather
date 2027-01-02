@@ -63,16 +63,18 @@
           </div>
           <div class="water-body">
             <div class="water-side">
-              <strong class="level"><span id="waterLevel">--</span><small>m</small></strong>
-              <span class="badge" id="waterBadge" data-state="unknown">--</span>
-              <p id="waterMargin"></p>
-              <div class="shot camera">
-                <img id="waterShot" alt="新街橋測站影像">
-                <span id="waterShotFallback" hidden>測站影像暫時無法載入</span>
-                <small id="waterShotTime"></small>
+              <div class="water-reading">
+                <strong class="level"><span id="waterLevel">--</span><small>m</small></strong>
+                <span class="badge" id="waterBadge" data-state="unknown">--</span>
               </div>
+              <p class="water-margin" id="waterMargin"></p>
+              <div id="waterChart" class="water-chart"></div>
             </div>
-            <div id="waterChart" class="water-chart"></div>
+            <div class="shot camera">
+              <img id="waterShot" alt="新街橋測站影像">
+              <span id="waterShotFallback" hidden>測站影像暫時無法載入</span>
+              <small id="waterShotTime"></small>
+            </div>
           </div>
         </section>
 
@@ -95,15 +97,18 @@
           </div>
         </section>
 
-        <section class="card imagery">
-          <figure>
-            <figcaption>衛星雲圖</figcaption>
-            <div class="shot"><img id="satelliteImage" alt="臺灣區域紅外線衛星雲圖" hidden><p class="shot-note" id="satelliteNote" hidden></p></div>
-          </figure>
-          <figure>
-            <figcaption>雷達回波</figcaption>
-            <div class="shot"><img id="radarImage" alt="臺灣鄰近區域雷達回波圖" hidden><p class="shot-note" id="radarNote" hidden></p></div>
-          </figure>
+        <section class="card satellite">
+          <div class="card-head">
+            <h2>衛星雲圖</h2>
+          </div>
+          <div class="shot"><img id="satelliteImage" alt="臺灣區域紅外線衛星雲圖" hidden><p class="shot-note" id="satelliteNote" hidden></p></div>
+        </section>
+
+        <section class="card radar">
+          <div class="card-head">
+            <h2>雷達回波</h2>
+          </div>
+          <div class="shot"><img id="radarImage" alt="臺灣鄰近區域雷達回波圖" hidden><p class="shot-note" id="radarNote" hidden></p></div>
         </section>
 
         <section class="card reservoir">
