@@ -1659,7 +1659,11 @@ test("checkQuakes writes each KV key once and isolates backup health failures", 
   kv.puts.length = 0;
   now += 5 * 60_000;
   await worker.default.scheduled({ cron: QUAKE_CRON }, env);
-  assert.deepEqual(kv.puts, ["quakes.json"]);
+  assert.deepEqual(kv.puts, []); // the same earthquakes: only checkedAt is new
+  now += 10 * 60_000;
+  await worker.default.scheduled({ cron: QUAKE_CRON }, env);
+  assert.deepEqual(kv.puts, ["quakes.json"]); // renewed before the page calls it late
+  assert.equal(JSON.parse(kv.store.get("quakes.json")).checkedAt, new Date(now).toISOString());
 
   kv.puts.length = 0;
   kv.failPutKey = "quake-backups.json";
@@ -1825,7 +1829,7 @@ test("powerColor and reservoirColor interpolate in OKLCH and clamp at both ends"
   assert.notEqual(reservoirColor(25), red);
 });
 
-test("worker refreshes power at UTC minute 5 and not at minute 10", async (t) => {
+test("worker stores power with the earthquakes at UTC minute 5 and not at minute 10", async (t) => {
   clearFetchCache();
   t.mock.method(Date, "now", () => QUAKE_NOW);
   t.mock.method(console, "error", () => {});
@@ -1844,11 +1848,11 @@ test("worker refreshes power at UTC minute 5 and not at minute 10", async (t) =>
 
   const env = { DATA: fakeKv() };
   await worker.default.scheduled({ cron: QUAKE_CRON, scheduledTime: Date.parse("2026-12-30T04:05:00Z") }, env);
-  assert.ok(env.DATA.puts.includes("quakes.json"));
-  assert.ok(env.DATA.puts.includes("power.json"));
+  assert.deepEqual(env.DATA.puts, ["quakes.json", "quake-backups.json"]); // one write for both
   assert.ok(calls.includes(POWER_URL));
-  assert.equal(JSON.parse(env.DATA.store.get("power.json")).load, 2983);
+  assert.equal(JSON.parse(env.DATA.store.get("quakes.json")).power.load, 2983);
 
+  // Pages from before the change still ask for power.json.
   const response = await worker.default.fetch(new Request("https://example.test/data/power.json"), env, {});
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "no-store");
@@ -1862,6 +1866,11 @@ test("worker refreshes power at UTC minute 5 and not at minute 10", async (t) =>
   assert.ok(!env2.DATA.puts.includes("power.json"));
   assert.ok(!calls.includes(POWER_URL));
 
+  // Until the first run with power data, the old key answers.
+  const before = { DATA: fakeKv({ "quakes.json": `{"items":[]}`, "power.json": `{"load":1}` }) };
+  const old = await worker.default.fetch(new Request("https://example.test/data/power.json"), before, {});
+  assert.deepEqual(await old.json(), { load: 1 });
+
   const missing = await worker.default.fetch(new Request("https://example.test/data/power.json"), { DATA: fakeKv() }, {});
   assert.equal(missing.status, 404);
 });
@@ -1872,9 +1881,11 @@ test("worker isolates power and quake failures and keeps the stored power", asyn
   t.mock.method(console, "error", () => {});
   t.mock.method(console, "warn", () => {});
   let powerFails = true;
+  let quakesFail = false;
   t.mock.method(globalThis, "fetch", async (url) => {
     const link = String(url);
     if (link === POWER_URL) return powerFails ? new Response("", { status: 503 }) : new Response(POWER_RECORD);
+    if (quakesFail) return new Response("", { status: 503 });
     if (link === CWA_QUAKE_LIST_URL) return new Response(`<a href="${QUAKE_083}">`);
     if (link.endsWith(QUAKE_083)) return new Response(quakePage([["中壢", "2級"]]));
     if (link === SCWEB_HOME_URL) return new Response(scwebList([SCWEB_083_ID]));
@@ -1882,21 +1893,29 @@ test("worker isolates power and quake failures and keeps the stored power", asyn
     return new Response("", { status: 500 });
   });
 
-  const storedPower = JSON.stringify({ load: 1, usagePercent: 2, publishedAt: "2026-12-30T00:00:00.000Z" });
-  const env = { DATA: fakeKv({ "power.json": storedPower }) };
-  await worker.default.scheduled({ cron: QUAKE_CRON, scheduledTime: Date.parse("2026-12-30T04:05:00Z") }, env);
-  assert.ok(env.DATA.puts.includes("quakes.json"));
-  assert.equal(env.DATA.store.get("power.json"), storedPower);
+  const power = { load: 1, usagePercent: 2, publishedAt: "2026-12-30T00:00:00.000Z" };
+  const run = { cron: QUAKE_CRON, scheduledTime: Date.parse("2026-12-30T04:05:00Z") };
+  const env = { DATA: fakeKv({ "quakes.json": JSON.stringify({ items: [], checkedAt: null, power }) }) };
+  await worker.default.scheduled(run, env);
+  const stored = JSON.parse(env.DATA.store.get("quakes.json"));
+  assert.equal(stored.items.length, 1);
+  assert.deepEqual(stored.power, power);
 
+  // The sources of the earthquakes fail: getQuakes keeps the list, and power is stored.
   clearFetchCache();
   powerFails = false;
+  quakesFail = true;
+  await worker.default.scheduled(run, env);
+  const after = JSON.parse(env.DATA.store.get("quakes.json"));
+  assert.deepEqual(after.items, stored.items);
+  assert.equal(after.checkedAt, stored.checkedAt);
+  assert.equal(after.power.load, 2983);
+
+  // A KV failure fails the run, so that it shows in the log.
+  clearFetchCache();
   const env2 = { DATA: fakeKv() };
   env2.DATA.failPutKey = "quakes.json";
-  await assert.rejects(worker.default.scheduled(
-    { cron: QUAKE_CRON, scheduledTime: Date.parse("2026-12-30T04:05:00Z") },
-    env2,
-  ), /write quakes\.json failed/);
-  assert.ok(env2.DATA.puts.includes("power.json"));
+  await assert.rejects(worker.default.scheduled(run, env2), /write quakes\.json failed/);
 });
 
 test("the page asks for the reservoir every six hours, and 15 minutes after a failure", async (t) => {
@@ -2054,31 +2073,43 @@ test("the weather comes from 中壢區 only when the station fails or has stoppe
   assert.deepEqual(await run(null, null), ["農工中心", undefined, "7", 4]); // the last good value stays
 });
 
-test("the stream and the warnings run every 10 minutes, with one KV write per run", async (t) => {
+test("the stream and the warnings run every 10 minutes, and unchanged data is stored every 20", async (t) => {
   const calls = mockSources(t);
+  let now;
+  t.mock.method(Date, "now", () => now);
+  const writes = [];
   const env = { DATA: fakeKv({ "water-history.json": "[]" }) };
   const count = { weather: 0, water: 0, warnings: 0 };
   for (const minute of DATA_CRON.split(" ")[0].split(",")) {
     calls.length = env.DATA.puts.length = 0;
     clearFetchCache(); // it lasts a minute; the real runs are further apart
     const at = `2026-12-30T14:${minute.padStart(2, "0")}:42Z`;
-    await worker.default.scheduled({ cron: DATA_CRON, scheduledTime: Date.parse(at) }, env);
+    now = Date.parse(at);
+    await worker.default.scheduled({ cron: DATA_CRON, scheduledTime: now }, env);
     const step = calls.includes(WATER_OPENDATA_URL) ? "water" : calls.includes(CWA_WARN_TOWN_URL) ? "warnings" : "weather";
     count[step] += 1;
     assert.equal(calls.includes(POWER_URL), minute === "34");
-    assert.deepEqual([...env.DATA.puts].sort(), minute === "32" ? ["summary.json", "water-history.json"] : ["summary.json"]);
+    if (env.DATA.puts.includes("summary.json")) writes.push(minute);
+    assert.equal(env.DATA.puts.includes("water-history.json"), minute === "32");
   }
+  // The same readings each time. Minute 30 has the weather and 34 the power data.
+  assert.deepEqual(writes, ["2", "4", "22", "24", "30", "34", "42", "54"]);
   assert.deepEqual(count, { weather: 1, water: 6, warnings: 6 });
 });
 
 test("a failed source keeps its stored value, and winfo is asked when open data has no level", async (t) => {
   const calls = mockSources(t, { openData: "<html></html>" });
-  const stored = { weather: { current: { temperatureC: "7" } }, warnings: { items: [], checkedAt: "x" } };
+  const stored = {
+    weather: { current: { temperatureC: "7" } },
+    water: { found: true, level: "0.8m", observedAt: "2026-12-30 22:20:00" },
+    warnings: { items: [], checkedAt: "x" },
+  };
   const env = { DATA: fakeKv({ "water-history.json": "[]", "summary.json": JSON.stringify(stored) }) };
   await worker.default.scheduled({ cron: DATA_CRON, scheduledTime: Date.parse("2026-12-30T14:32:42Z") }, env);
   assert.equal(calls.filter((link) => link.includes("winfo.tycg.gov.tw")).length, 3);
   const summary = JSON.parse(env.DATA.store.get("summary.json"));
   assert.deepEqual(summary.weather, stored.weather);
+  assert.deepEqual(summary.water, stored.water); // no source had a level
   assert.deepEqual(summary.warnings, stored.warnings);
 });
 
@@ -2095,9 +2126,10 @@ test("reading the summary runs one overdue step at a time", async (t) => {
   assert.deepEqual(await read(), [1, ["weather", "water"]]);
   assert.deepEqual(await read(), [1, ["weather", "water", "warnings"]]);
   assert.deepEqual(await read(), [0, ["weather", "water", "warnings"]]);
-  // Two missed runs make the 10-minute steps overdue, but not the hourly weather.
+  // Unchanged data is stored every 20 minutes; past 35 the 10-minute steps are overdue,
+  // but not the hourly weather.
   const now = Date.now();
-  t.mock.method(Date, "now", () => now + 30 * 60_000);
+  t.mock.method(Date, "now", () => now + 40 * 60_000);
   const { steps } = env.DATA.metadata.get("summary.json");
   await read();
   const after = env.DATA.metadata.get("summary.json").steps;

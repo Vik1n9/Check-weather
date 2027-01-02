@@ -677,7 +677,8 @@ function newerPower(primary, fallback) {
 async function load() {
   // On its own: an earthquake must show even if the other data fails.
   quakes = await getJson("./data/quakes.json").catch(() => quakes);
-  const powerRequest = getJson("./data/power.json").catch(() => null);
+  // The power data is part of quakes.json; power.json is the old place, kept for a while.
+  const powerRequest = quakes?.power ?? getJson("./data/power.json").catch(() => null);
   try {
     data = await getJson("./data/summary.json");
     data.power = newerPower(await powerRequest, data.power);
